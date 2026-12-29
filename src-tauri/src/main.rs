@@ -55,9 +55,54 @@ fn persist(app: &AppHandle, store: Store) -> Result<(), String> {
     Ok(())
 }
 
+fn mutate_store<F>(app: &AppHandle, f: F) -> Result<Store, String>
+where
+    F: FnOnce(&mut Store) -> Result<(), String>,
+{
+    let mut store = app.state::<Shared>().lock().unwrap().store.clone();
+    f(&mut store)?;
+    persist(app, store.clone())?;
+    Ok(store)
+}
+
 #[tauri::command]
 fn save_store(app: AppHandle, store: Store) -> Result<(), String> {
-    persist(&app, store)
+    let mut next = store;
+    next.ensure_defaults();
+    persist(&app, next)
+}
+
+#[tauri::command]
+fn duplicate_profile(app: AppHandle, source: String, new_name: String) -> Result<Store, String> {
+    mutate_store(&app, |s| s.duplicate_profile(&source, &new_name))
+}
+
+#[tauri::command]
+fn delete_profile(app: AppHandle, name: String) -> Result<Store, String> {
+    mutate_store(&app, |s| s.delete_profile(&name))
+}
+
+#[tauri::command]
+fn restore_default_profile(app: AppHandle, name: String) -> Result<Store, String> {
+    mutate_store(&app, |s| s.restore_default_profile(&name))
+}
+
+#[tauri::command]
+fn restore_missing_defaults(app: AppHandle) -> Result<Store, String> {
+    mutate_store(&app, |s| {
+        s.restore_missing_defaults();
+        Ok(())
+    })
+}
+
+#[tauri::command]
+fn set_profile_exes(app: AppHandle, name: String, exes: Vec<String>) -> Result<Store, String> {
+    mutate_store(&app, |s| s.set_profile_exes(&name, exes))
+}
+
+#[tauri::command]
+fn set_game_paused(app: AppHandle, exe: String, paused: bool) -> Result<Store, String> {
+    mutate_store(&app, |s| s.set_game_paused(&exe, paused))
 }
 
 #[tauri::command]
@@ -117,12 +162,34 @@ fn on_menu(app: &AppHandle, id: &str) {
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec!["--hidden"])))
-        .invoke_handler(tauri::generate_handler![get_store, save_store, started_hidden, list_keyboards, set_enabled, scan::start_scan, scan::stop_scan])
+        .invoke_handler(tauri::generate_handler![
+            get_store,
+            save_store,
+            duplicate_profile,
+            delete_profile,
+            restore_default_profile,
+            restore_missing_defaults,
+            set_profile_exes,
+            set_game_paused,
+            started_hidden,
+            list_keyboards,
+            set_enabled,
+            scan::start_scan,
+            scan::stop_scan
+        ])
         .setup(|app| {
-            let store = file(app.handle()).ok()
+            let mut store: Store = file(app.handle()).ok()
                 .and_then(|p| fs::read_to_string(p).ok())
                 .and_then(|s| serde_json::from_str(&s).ok())
                 .unwrap_or_default();
+            let upgraded = store.ensure_defaults();
+            if upgraded {
+                if let Ok(path) = file(app.handle()) {
+                    if let Ok(json) = serde_json::to_string_pretty(&store) {
+                        let _ = fs::write(path, json);
+                    }
+                }
+            }
             let engine: Shared = Arc::new(Mutex::new(Engine::new(store)));
             app.manage(engine.clone());
             hook::start(engine);
