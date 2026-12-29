@@ -1,0 +1,35 @@
+name: Reportar un error
+description: Informa un fallo reproducible en Orynth
+labels: ["bug"]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: Versión de Orynth
+      placeholder: v0.3.1
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Versión de Windows
+      placeholder: Windows 11 24H2
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: Descripción del problema
+      description: Explica qué ocurrió y qué esperabas que pasara.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Pasos para reproducir
+      placeholder: |
+        1. Abrir Orynth
+        2. Ir a...
+        3. Pulsar...
+    validations:
+      required: true

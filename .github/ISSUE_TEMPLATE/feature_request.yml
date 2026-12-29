@@ -1,0 +1,16 @@
+name: Sugerir una mejora
+description: Propón una nueva función o mejora para Orynth
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: Resumen de la idea
+      description: Describe la función que te gustaría ver en Orynth.
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Caso de uso
+      description: ¿Cómo mejoraría tu flujo de trabajo o experiencia?
