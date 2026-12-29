@@ -1,49 +1,171 @@
-let loading;
-async function loadCv() {
-  const mod = await import("@techstark/opencv-js");
-  let cv = mod.default ?? mod;
-  if (cv instanceof Promise) cv = await cv;
-  else if (!cv.Mat) await new Promise((r) => (cv.onRuntimeInitialized = r));
-  return { cv }; // envuelto: cv puede ser "thenable"
+const MAX_SIDE = 1280;
+const DETECT_TIMEOUT_MS = 20000;
+
+let sharedWorker = null;
+let nextId = 1;
+
+function getWorker() {
+  if (!sharedWorker) {
+    sharedWorker = new Worker("/detect.worker.js");
+  }
+  return sharedWorker;
 }
 
-export async function detect(url) {
-  const { cv } = await (loading ??= loadCv());
-  const img = new Image();
-  img.src = url;
-  await img.decode();
-  const k = Math.min(1, 1600 / img.width);
-  const c = document.createElement("canvas");
-  c.width = img.width * k; c.height = img.height * k;
-  c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
-
-  const src = cv.imread(c), g = new cv.Mat(), list = new cv.MatVector(), h = new cv.Mat();
-  const kernel = cv.Mat.ones(3, 3, cv.CV_8U);
-  const found = [];
-  try {
-    cv.cvtColor(src, g, cv.COLOR_RGBA2GRAY);
-    cv.GaussianBlur(g, g, new cv.Size(5, 5), 0);
-    cv.Canny(g, g, 30, 90);
-    cv.dilate(g, g, kernel);
-    cv.findContours(g, list, h, cv.RETR_LIST, cv.CHAIN_APPROX_SIMPLE);
-    const total = c.width * c.height;
-    for (let i = 0; i < list.size(); i++) {
-      const m = list.get(i), r = cv.boundingRect(m), area = r.width * r.height;
-      const ratio = r.width / r.height;
-      if (area > total * 0.0005 && area < total * 0.06 && ratio > 0.6 && ratio < 9 && cv.contourArea(m) / area > 0.6) found.push(r);
-      m.delete();
+function resetWorker() {
+  if (sharedWorker) {
+    try {
+      sharedWorker.terminate();
+    } catch {
+      // ignore
     }
-  } finally {
-    [src, g, list, h, kernel].forEach((x) => x.delete());
+    sharedWorker = null;
   }
-  const hs = found.map((r) => r.height).sort((a, b) => a - b);
-  const med = hs[hs.length >> 1];
-  const boxes = [];
-  const inside = (a, b) => { const x = a.x + a.width / 2, y = a.y + a.height / 2; return x > b.x && x < b.x + b.width && y > b.y && y < b.y + b.height; };
-  found.filter((r) => r.height > med * 0.6 && r.height < med * 1.6)
-    .sort((a, b) => b.width * b.height - a.width * a.height)
-    .forEach((r) => { if (!boxes.some((b) => inside(r, b) || inside(b, r))) boxes.push(r); });
-  const out = boxes.map((r) => ({ x: r.x, y: r.y, w: r.width, h: r.height, id: null }));
-  out.sort((a, b) => Math.round(a.y / med) - Math.round(b.y / med) || a.x - b.x);
-  return { W: c.width, H: c.height, url: c.toDataURL("image/jpeg", 0.8), boxes: out };
+}
+
+async function sourceToBlob(source) {
+  if (source instanceof Blob) return source;
+  if (typeof source === "string") {
+    const res = await fetch(source);
+    return res.blob();
+  }
+  throw new Error("Formato de imagen no soportado.");
+}
+
+async function loadBitmapWithOrientation(blob) {
+  if (typeof createImageBitmap === "function") {
+    try {
+      return await createImageBitmap(blob, { imageOrientation: "from-image" });
+    } catch {
+      try {
+        return await createImageBitmap(blob);
+      } catch {
+        // Fallback a HTMLImageElement
+      }
+    }
+  }
+  const objectUrl = URL.createObjectURL(blob);
+  try {
+    const img = new Image();
+    img.src = objectUrl;
+    await img.decode();
+    return img;
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+}
+
+export async function prepareImage(source) {
+  const blob = await sourceToBlob(source);
+  const img = await loadBitmapWithOrientation(blob);
+  try {
+    const srcW = img.width;
+    const srcH = img.height;
+    if (!srcW || !srcH) {
+      throw new Error("La imagen está vacía o dañada.");
+    }
+    const k = Math.min(1, MAX_SIDE / Math.max(srcW, srcH));
+    const W = Math.max(1, Math.round(srcW * k));
+    const H = Math.max(1, Math.round(srcH * k));
+
+    const canvas = document.createElement("canvas");
+    canvas.width = W;
+    canvas.height = H;
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    ctx.drawImage(img, 0, 0, W, H);
+
+    const url = canvas.toDataURL("image/jpeg", 0.8);
+    const imageData = ctx.getImageData(0, 0, W, H);
+    return { W, H, url, imageData };
+  } finally {
+    if (typeof img.close === "function") img.close();
+  }
+}
+
+function makeError(message, code, preview) {
+  const err = new Error(message);
+  if (code) err.code = code;
+  if (preview) err.preview = preview;
+  return err;
+}
+
+export async function detect(source, { signal, onPrepared } = {}) {
+  const startedAt = Date.now();
+  let preview = null;
+
+  if (signal?.aborted) {
+    throw makeError("Detección cancelada.", "ABORT");
+  }
+
+  let prepared;
+  try {
+    prepared = await prepareImage(source);
+  } catch (e) {
+    throw makeError(e instanceof Error ? e.message : String(e), "IMAGE");
+  }
+
+  preview = { W: prepared.W, H: prepared.H, url: prepared.url, boxes: [] };
+  onPrepared?.(preview);
+
+  if (signal?.aborted) {
+    throw makeError("Detección cancelada.", "ABORT", preview);
+  }
+
+  // El límite de 20 s incluye preparación, creación del worker y carga de OpenCV
+  const remaining = Math.max(1, DETECT_TIMEOUT_MS - (Date.now() - startedAt));
+  const worker = getWorker();
+  const id = nextId++;
+
+  return new Promise((resolve, reject) => {
+    let settled = false;
+
+    const cleanup = () => {
+      clearTimeout(timer);
+      worker.removeEventListener("message", onMessage);
+      worker.removeEventListener("error", onError);
+      signal?.removeEventListener("abort", onAbort);
+    };
+
+    const fail = (message, code, terminate = false) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      if (terminate) resetWorker();
+      reject(makeError(message, code, preview));
+    };
+
+    const onMessage = (e) => {
+      const msg = e.data;
+      if (!msg || msg.id !== id) return;
+      if (settled) return;
+      settled = true;
+      cleanup();
+      if (msg.error) {
+        reject(makeError(msg.error, "WORKER", preview));
+      } else {
+        resolve({ W: preview.W, H: preview.H, url: preview.url, boxes: msg.boxes ?? [] });
+      }
+    };
+
+    const onError = (e) => {
+      fail(e.message || "Error inesperado en el worker de detección.", "WORKER", true);
+    };
+
+    const onAbort = () => {
+      fail("Detección cancelada.", "ABORT", true);
+    };
+
+    const timer = setTimeout(() => {
+      fail("La detección tardó más de 20 segundos.", "TIMEOUT", true);
+    }, remaining);
+
+    worker.addEventListener("message", onMessage);
+    worker.addEventListener("error", onError);
+    signal?.addEventListener("abort", onAbort, { once: true });
+
+    const buffer = prepared.imageData.data.buffer;
+    worker.postMessage(
+      { id, buffer, width: preview.W, height: preview.H },
+      [buffer]
+    );
+  });
 }
