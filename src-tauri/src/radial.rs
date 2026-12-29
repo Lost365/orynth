@@ -1,0 +1,275 @@
+//! Selector circular de perfiles mediante `RegisterHotKey` (independiente del hook de teclado).
+//! No roba el foco al juego (`SW_SHOWNOACTIVATE`) y detecta soltar la tecla y `Esc` con `GetAsyncKeyState`.
+use serde::Serialize;
+use std::{
+    ptr::null_mut,
+    sync::{
+        atomic::{AtomicBool, AtomicU32, Ordering},
+        Mutex, OnceLock,
+    },
+    thread,
+    time::Duration,
+};
+use tauri::{AppHandle, Emitter, Manager, PhysicalPosition};
+use windows_sys::Win32::{
+    Foundation::{HWND, POINT},
+    Graphics::Gdi::{GetMonitorInfoW, MonitorFromPoint, MONITORINFO, MONITOR_DEFAULTTONEAREST},
+    System::Threading::GetCurrentThreadId,
+    UI::{
+        Input::KeyboardAndMouse::{
+            GetAsyncKeyState, MapVirtualKeyW, RegisterHotKey, UnregisterHotKey, MAPVK_VSC_TO_VK_EX,
+            MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, MOD_WIN, VK_ESCAPE,
+        },
+        WindowsAndMessaging::{
+            GetCursorPos, GetMessageW, PeekMessageW, PostThreadMessageW, ShowWindow, MSG,
+            PM_NOREMOVE, SW_HIDE, SW_SHOWNOACTIVATE, WM_APP, WM_HOTKEY,
+        },
+    },
+};
+
+const HOTKEY_ID: i32 = 0x4F52;
+const WM_ORYN_REBIND: u32 = WM_APP + 21;
+
+static THREAD_ID: AtomicU32 = AtomicU32::new(0);
+static ACTIVE_OPEN: AtomicBool = AtomicBool::new(false);
+static PENDING_HOTKEY: OnceLock<Mutex<Vec<u16>>> = OnceLock::new();
+static STATUS: OnceLock<Mutex<RadialStatus>> = OnceLock::new();
+
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct RadialStatus {
+    pub registered: bool,
+    pub hotkey: Vec<u16>,
+    pub warning: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+struct RadialCursorPayload {
+    dx: i32,
+    dy: i32,
+}
+
+fn status_cell() -> &'static Mutex<RadialStatus> {
+    STATUS.get_or_init(|| Mutex::new(RadialStatus::default()))
+}
+
+fn hotkey_cell() -> &'static Mutex<Vec<u16>> {
+    PENDING_HOTKEY.get_or_init(|| Mutex::new(vec![0x1d, 0x38, 0x39]))
+}
+
+pub fn current_status() -> RadialStatus {
+    status_cell().lock().unwrap().clone()
+}
+
+fn scancode_to_vk(code: u16) -> u32 {
+    match code {
+        0x1d | 0x11d => 0x11, // VK_CONTROL
+        0x2a | 0x36 => 0x10,  // VK_SHIFT
+        0x38 | 0x138 => 0x12, // VK_MENU (Alt)
+        0x15b => 0x5B,        // VK_LWIN
+        0x15c => 0x5C,        // VK_RWIN
+        0x39 => 0x20,         // VK_SPACE
+        0x01 => 0x1B,         // VK_ESCAPE
+        0x0f => 0x09,         // VK_TAB
+        0x1c | 0x11c => 0x0D, // VK_RETURN
+        _ => unsafe { MapVirtualKeyW((code & 0xFF) as u32, MAPVK_VSC_TO_VK_EX) },
+    }
+}
+
+fn parse_hotkey(codes: &[u16]) -> Option<(u32, u32, Vec<u32>)> {
+    let mut mods = 0u32;
+    let mut key_vk = 0u32;
+    let mut all_vks = Vec::new();
+    for &c in codes {
+        match c {
+            0x1d | 0x11d => {
+                mods |= MOD_CONTROL;
+                all_vks.push(0x11);
+            }
+            0x2a | 0x36 => {
+                mods |= MOD_SHIFT;
+                all_vks.push(0x10);
+            }
+            0x38 | 0x138 => {
+                mods |= MOD_ALT;
+                all_vks.push(0x12);
+            }
+            0x15b | 0x15c => {
+                mods |= MOD_WIN;
+                all_vks.push(if c == 0x15c { 0x5C } else { 0x5B });
+            }
+            other => {
+                let vk = scancode_to_vk(other);
+                if vk != 0 {
+                    key_vk = vk;
+                    all_vks.push(vk);
+                }
+            }
+        }
+    }
+    if key_vk == 0 {
+        return None;
+    }
+    Some((mods | MOD_NOREPEAT, key_vk, all_vks))
+}
+
+fn active_monitor_center(cursor: POINT) -> POINT {
+    unsafe {
+        let mon = MonitorFromPoint(cursor, MONITOR_DEFAULTTONEAREST);
+        let mut mi: MONITORINFO = std::mem::zeroed();
+        mi.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
+        if GetMonitorInfoW(mon, &mut mi) != 0 {
+            let r = mi.rcMonitor;
+            return POINT {
+                x: (r.left + r.right) / 2,
+                y: (r.top + r.bottom) / 2,
+            };
+        }
+    }
+    cursor
+}
+
+fn show_no_activate(app: &AppHandle, cx: i32, cy: i32) {
+    if let Some(w) = app.get_webview_window("radial") {
+        let half = 240;
+        let _ = w.set_position(PhysicalPosition::new(cx - half, cy - half));
+        if let Ok(hwnd) = w.hwnd() {
+            unsafe {
+                ShowWindow(hwnd.0 as HWND, SW_SHOWNOACTIVATE);
+            }
+        } else {
+            let _ = w.show();
+        }
+    }
+}
+
+fn hide_radial(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window("radial") {
+        if let Ok(hwnd) = w.hwnd() {
+            unsafe {
+                ShowWindow(hwnd.0 as HWND, SW_HIDE);
+            }
+        } else {
+            let _ = w.hide();
+        }
+    }
+}
+
+fn try_register(app: &AppHandle, codes: &[u16]) -> (bool, Vec<u32>) {
+    unsafe {
+        UnregisterHotKey(null_mut(), HOTKEY_ID);
+    }
+    let Some((mods, vk, all_vks)) = parse_hotkey(codes) else {
+        let st = RadialStatus {
+            registered: false,
+            hotkey: codes.to_vec(),
+            warning: Some("Atajo no válido: incluye una tecla principal además de Ctrl/Alt/Shift.".into()),
+        };
+        *status_cell().lock().unwrap() = st.clone();
+        let _ = app.emit("radial-status", st);
+        return (false, Vec::new());
+    };
+
+    let ok = unsafe { RegisterHotKey(null_mut(), HOTKEY_ID, mods, vk) != 0 };
+    let st = if ok {
+        RadialStatus {
+            registered: true,
+            hotkey: codes.to_vec(),
+            warning: None,
+        }
+    } else {
+        RadialStatus {
+            registered: false,
+            hotkey: codes.to_vec(),
+            warning: Some(
+                "El atajo de la rueda ya está ocupado por otra aplicación. Cambia el atajo en Configuración."
+                    .into(),
+            ),
+        }
+    };
+    *status_cell().lock().unwrap() = st.clone();
+    let _ = app.emit("radial-status", st);
+    (ok, all_vks)
+}
+
+fn key_is_down(vk: u32) -> bool {
+    unsafe { (GetAsyncKeyState(vk as i32) as u16) & 0x8000 != 0 }
+}
+
+pub fn start(app: AppHandle, initial_hotkey: Vec<u16>) {
+    *hotkey_cell().lock().unwrap() = initial_hotkey;
+    thread::spawn(move || unsafe {
+        let tid = GetCurrentThreadId();
+        THREAD_ID.store(tid, Ordering::SeqCst);
+        let mut msg: MSG = std::mem::zeroed();
+        PeekMessageW(&mut msg, null_mut(), 0, 0, PM_NOREMOVE);
+
+        let initial = hotkey_cell().lock().unwrap().clone();
+        let (_, mut tracked_vks) = try_register(&app, &initial);
+
+        while GetMessageW(&mut msg, null_mut(), 0, 0) > 0 {
+            match msg.message {
+                WM_ORYN_REBIND => {
+                    let next = hotkey_cell().lock().unwrap().clone();
+                    let (_, vks) = try_register(&app, &next);
+                    tracked_vks = vks;
+                }
+                WM_HOTKEY if msg.wParam as i32 == HOTKEY_ID => {
+                    if ACTIVE_OPEN.swap(true, Ordering::SeqCst) {
+                        continue;
+                    }
+                    let mut cursor = POINT { x: 640, y: 360 };
+                    GetCursorPos(&mut cursor);
+                    let center = active_monitor_center(cursor);
+                    show_no_activate(&app, center.x, center.y);
+                    let _ = app.emit("radial-open", ());
+
+                    let app_clone = app.clone();
+                    let vks = tracked_vks.clone();
+                    thread::spawn(move || {
+                        let mut canceled = false;
+                        // Espera hasta que el usuario suelte la tecla principal / modificador o pulse Esc
+                        loop {
+                            thread::sleep(Duration::from_millis(20));
+                            if key_is_down(VK_ESCAPE as u32) {
+                                canceled = true;
+                                break;
+                            }
+                            let mut pt = POINT { x: center.x, y: center.y };
+                            GetCursorPos(&mut pt);
+                            let _ = app_clone.emit(
+                                "radial-cursor",
+                                RadialCursorPayload {
+                                    dx: pt.x - center.x,
+                                    dy: pt.y - center.y,
+                                },
+                            );
+                            if vks.iter().any(|&vk| !key_is_down(vk)) {
+                                break;
+                            }
+                        }
+                        if canceled {
+                            let _ = app_clone.emit("radial-cancel", ());
+                        } else {
+                            let _ = app_clone.emit("radial-confirm", ());
+                        }
+                        thread::sleep(Duration::from_millis(160));
+                        hide_radial(&app_clone);
+                        ACTIVE_OPEN.store(false, Ordering::SeqCst);
+                    });
+                }
+                _ => {}
+            }
+        }
+        UnregisterHotKey(null_mut(), HOTKEY_ID);
+    });
+}
+
+pub fn update_hotkey(codes: Vec<u16>) {
+    *hotkey_cell().lock().unwrap() = codes;
+    let tid = THREAD_ID.load(Ordering::SeqCst);
+    if tid != 0 {
+        unsafe {
+            PostThreadMessageW(tid, WM_ORYN_REBIND, 0, 0);
+        }
+    }
+}

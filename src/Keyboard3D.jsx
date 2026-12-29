@@ -103,21 +103,35 @@ function isEditableElement(el) {
   return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
 }
 
-export default function Keyboard3D({ layout, sel, mapped, onSelect, onFallback }) {
+export default function Keyboard3D({
+  layout,
+  sel,
+  mapped,
+  onSelect,
+  onFallback,
+  profileKey,
+  animationsEnabled = true,
+}) {
   const hostRef = useRef(null);
   const onSelectRef = useRef(onSelect);
   onSelectRef.current = onSelect;
   const onFallbackRef = useRef(onFallback);
   onFallbackRef.current = onFallback;
 
-  const stateRef = useRef({ sel, mapped });
-  stateRef.current = { sel, mapped };
+  const stateRef = useRef({ sel, mapped, animationsEnabled });
+  stateRef.current = { sel, mapped, animationsEnabled };
   const applyVisualsRef = useRef(() => {});
+  const triggerAssembleRef = useRef(() => {});
 
   // Actualiza estados visuales sin reconstruir la escena
   useEffect(() => {
     applyVisualsRef.current();
-  }, [sel, mapped]);
+  }, [sel, mapped, animationsEnabled]);
+
+  // Al cambiar de perfil, arma el teclado tecla por tecla con animación escalonada
+  useEffect(() => {
+    triggerAssembleRef.current();
+  }, [profileKey]);
 
   useEffect(() => {
     const el = hostRef.current;
@@ -158,7 +172,6 @@ export default function Keyboard3D({ layout, sel, mapped, onSelect, onFallback }
     const cx = (minX + maxX) / 2;
     const cz = (minY + maxY) / 2;
 
-    // Chasis principal con biselado sutil
     const padX = Math.max(0.28, spanX * 0.032);
     const padZ = Math.max(0.28, spanZ * 0.065);
     const caseH = 0.34;
@@ -174,7 +187,6 @@ export default function Keyboard3D({ layout, sel, mapped, onSelect, onFallback }
     caseMesh.receiveShadow = true;
     boardGroup.add(caseMesh);
 
-    // Placa interior oscura para contraste bajo las teclas
     const plateGeo = makeRoundedBlock(spanX + padX * 0.55, spanZ + padZ * 0.55, 0.04, 0.08, 0.008);
     const plateMat = new THREE.MeshStandardMaterial({
       color: 0x0b0b0e,
@@ -186,7 +198,6 @@ export default function Keyboard3D({ layout, sel, mapped, onSelect, onFallback }
     plateMesh.receiveShadow = true;
     boardGroup.add(plateMesh);
 
-    // Borde sutil de la carcasa
     const rimGeo = new THREE.ExtrudeGeometry(
       roundedFrameShape(spanX + padX * 2.02, spanZ + padZ * 2.02, 0.21, 0.025),
       { depth: 0.03, bevelEnabled: false, curveSegments: 8 }
@@ -201,7 +212,6 @@ export default function Keyboard3D({ layout, sel, mapped, onSelect, onFallback }
     rimMesh.position.y = -0.015;
     boardGroup.add(rimMesh);
 
-    // Receptor de sombra suave en el "escritorio"
     const shadowPlane = new THREE.Mesh(
       new THREE.PlaneGeometry(spanX * 2.4, spanZ * 2.8),
       new THREE.ShadowMaterial({ opacity: 0.45 })
@@ -211,7 +221,6 @@ export default function Keyboard3D({ layout, sel, mapped, onSelect, onFallback }
     shadowPlane.receiveShadow = true;
     scene.add(shadowPlane);
 
-    // Iluminación sobria de estudio (sin glow exagerado)
     const hemi = new THREE.HemisphereLight(0xf3f1fa, 0x0a0a0d, 0.9);
     const keyLight = new THREE.DirectionalLight(0xffffff, 1.85);
     keyLight.position.set(spanX * 0.32, Math.max(8, spanX * 0.9), spanZ * 0.62);
@@ -233,7 +242,6 @@ export default function Keyboard3D({ layout, sel, mapped, onSelect, onFallback }
     fillLight.position.set(-spanX * 0.35, 4, spanZ * 0.85);
     scene.add(hemi, keyLight, rimLight, fillLight);
 
-    // Materiales compartidos para acento e indicadores
     const selBorderMat = new THREE.MeshStandardMaterial({
       color: ACCENT,
       emissive: ACCENT,
@@ -252,16 +260,17 @@ export default function Keyboard3D({ layout, sel, mapped, onSelect, onFallback }
     const keyHeight = 0.34;
     const bevel = 0.032;
     const pickables = [];
-    const entries = bs.map((b) => {
+    const entries = bs.map((b, idx) => {
       const gap = Math.min(b.w, b.h) * s * 0.1;
       const kw = Math.max(0.22, b.w * s - gap);
       const kh = Math.max(0.22, b.h * s - gap);
       const radius = Math.min(0.065, Math.min(kw, kh) * 0.14);
 
       const group = new THREE.Group();
+      const nx = (b.x - minX) / Math.max(0.01, maxX - minX);
+      const ny = (b.y - minY) / Math.max(0.01, maxY - minY);
       group.position.set((b.x + b.w / 2 - cx) * s, 0, (b.y + b.h / 2 - cz) * s);
 
-      // Cuerpo del keycap
       const bodyGeo = makeRoundedBlock(kw, kh, keyHeight, radius, bevel);
       const bodyMat = new THREE.MeshStandardMaterial({
         color: KEY_SIDE_BASE,
@@ -275,7 +284,6 @@ export default function Keyboard3D({ layout, sel, mapped, onSelect, onFallback }
       group.add(bodyMesh);
       pickables.push(bodyMesh);
 
-      // Cara superior ligeramente hundida / diferenciada
       const topW = Math.max(0.14, kw - bevel * 2.15);
       const topH = Math.max(0.14, kh - bevel * 2.15);
       const topGeo = makeRoundedBlock(topW, topH, 0.03, Math.max(0.02, radius * 0.72), 0.008);
@@ -291,7 +299,6 @@ export default function Keyboard3D({ layout, sel, mapped, onSelect, onFallback }
       group.add(topMesh);
       pickables.push(topMesh);
 
-      // Etiqueta de alta resolución
       const canvas = document.createElement("canvas");
       const text = nameOf(b.id);
       drawLabelCanvas(canvas, text, topW, topH, false, false);
@@ -308,7 +315,6 @@ export default function Keyboard3D({ layout, sel, mapped, onSelect, onFallback }
       tagMesh.position.y = keyHeight + 0.021;
       group.add(tagMesh);
 
-      // Borde morado para tecla seleccionada (aro fino limpio)
       const borderGeo = new THREE.ExtrudeGeometry(
         roundedFrameShape(kw + 0.048, kh + 0.048, radius + 0.022, 0.032),
         { depth: 0.048, bevelEnabled: false, curveSegments: 6 }
@@ -319,7 +325,6 @@ export default function Keyboard3D({ layout, sel, mapped, onSelect, onFallback }
       borderMesh.visible = false;
       group.add(borderMesh);
 
-      // Indicador frontal morado para tecla remapeada
       const barW = Math.min(topW * 0.52, 0.34);
       const barH = 0.032;
       const barGeo = makeRoundedBlock(barW, barH, 0.016, 0.012, 0.003);
@@ -346,6 +351,7 @@ export default function Keyboard3D({ layout, sel, mapped, onSelect, onFallback }
         targetY: 0,
         isSel: false,
         isMapped: false,
+        assembleDelay: (nx * 0.65 + ny * 0.35) * 280 + (idx % 3) * 14,
       };
     });
 
@@ -355,14 +361,12 @@ export default function Keyboard3D({ layout, sel, mapped, onSelect, onFallback }
       entryById.get(e.id).push(e);
     }
 
-    // Cámara y redimensionado responsivo
     const fov = 32;
     const camera = new THREE.PerspectiveCamera(fov, 1, 0.1, 100);
     const halfW = (spanX + padX * 2) / 2 + 0.75;
     const halfH = (spanZ + padZ * 2) / 2 + 0.75;
     const tan = Math.tan((fov * Math.PI) / 360);
 
-    // Estado interactivo
     let hoverId = null;
     let pointerDownId = null;
     let pointerDownPos = { x: 0, y: 0 };
@@ -371,10 +375,12 @@ export default function Keyboard3D({ layout, sel, mapped, onSelect, onFallback }
     let targetRotY = 0;
     let currentRotX = 0;
     let currentRotY = 0;
+    let assembleStart = -1;
     let rafId = 0;
     let disposed = false;
 
     const renderFrame = () => {
+      if (document.visibilityState === "hidden") return;
       renderer.render(scene, camera);
     };
 
@@ -386,7 +392,7 @@ export default function Keyboard3D({ layout, sel, mapped, onSelect, onFallback }
         const isPressed = e.id === pointerDownId || pressedPhysical.has(e.id);
         const isHovered = e.id === hoverId;
 
-        e.targetY = isPressed ? -0.14 : isHovered ? 0.085 : 0;
+        e.targetY = isPressed ? -0.14 : isHovered ? 0.095 : 0;
 
         e.bodyMat.color.setHex(isSel ? KEY_SIDE_SEL : KEY_SIDE_BASE);
         e.topMat.color.setHex(
@@ -404,13 +410,16 @@ export default function Keyboard3D({ layout, sel, mapped, onSelect, onFallback }
       }
     };
 
-    const tick = () => {
-      rafId = 0;
-      if (disposed) return;
+    const easeOutCubic = (t) => 1 - Math.pow(1 - t, 3);
 
+    const tick = (now) => {
+      rafId = 0;
+      if (disposed || document.visibilityState === "hidden") return;
+
+      const anim = stateRef.current.animationsEnabled;
       let moving = false;
-      const rotLerp = 0.14;
-      const keyLerp = 0.28;
+      const rotLerp = anim ? 0.14 : 1;
+      const keyLerp = anim ? 0.28 : 1;
 
       const dRx = targetRotX - currentRotX;
       const dRy = targetRotY - currentRotY;
@@ -426,15 +435,44 @@ export default function Keyboard3D({ layout, sel, mapped, onSelect, onFallback }
       boardGroup.rotation.z = -currentRotY * 0.18;
       boardGroup.rotation.y = currentRotY;
 
-      for (const e of entries) {
-        const dy = e.targetY - e.currentY;
-        if (Math.abs(dy) > 0.0006) {
-          e.currentY += dy * keyLerp;
+      let stillAssembling = false;
+      if (assembleStart >= 0 && anim) {
+        const elapsed = now - assembleStart;
+        for (const e of entries) {
+          const localT = (elapsed - e.assembleDelay) / 260;
+          if (localT < 0) {
+            e.group.position.y = e.targetY + 0.72;
+            e.group.scale.setScalar(0.86);
+            stillAssembling = true;
+          } else if (localT < 1) {
+            const p = easeOutCubic(localT);
+            e.group.position.y = e.targetY + (1 - p) * 0.72;
+            e.group.scale.setScalar(0.86 + p * 0.14);
+            stillAssembling = true;
+          } else {
+            e.group.position.y = e.targetY;
+            e.group.scale.setScalar(1);
+          }
+          e.currentY = e.group.position.y;
+        }
+        if (stillAssembling) {
           moving = true;
         } else {
-          e.currentY = e.targetY;
+          assembleStart = -1;
         }
-        e.group.position.y = e.currentY;
+      } else {
+        assembleStart = -1;
+        for (const e of entries) {
+          const dy = e.targetY - e.currentY;
+          if (Math.abs(dy) > 0.0006) {
+            e.currentY += dy * keyLerp;
+            moving = true;
+          } else {
+            e.currentY = e.targetY;
+          }
+          e.group.position.y = e.currentY;
+          e.group.scale.setScalar(1);
+        }
       }
 
       renderFrame();
@@ -442,7 +480,7 @@ export default function Keyboard3D({ layout, sel, mapped, onSelect, onFallback }
     };
 
     const schedule = () => {
-      if (!disposed && !rafId) {
+      if (!disposed && !rafId && document.visibilityState !== "hidden") {
         rafId = requestAnimationFrame(tick);
       }
     };
@@ -450,6 +488,28 @@ export default function Keyboard3D({ layout, sel, mapped, onSelect, onFallback }
     applyVisualsRef.current = () => {
       updateKeyTargets();
       schedule();
+    };
+
+    triggerAssembleRef.current = () => {
+      if (!stateRef.current.animationsEnabled) {
+        assembleStart = -1;
+        updateKeyTargets();
+        schedule();
+        return;
+      }
+      assembleStart = performance.now();
+      schedule();
+    };
+
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") {
+        if (rafId) {
+          cancelAnimationFrame(rafId);
+          rafId = 0;
+        }
+      } else {
+        schedule();
+      }
     };
 
     const resize = () => {
@@ -462,7 +522,6 @@ export default function Keyboard3D({ layout, sel, mapped, onSelect, onFallback }
       camera.aspect = aspect;
       camera.updateProjectionMatrix();
 
-      // Distancia para encajar ancho y alto con margen para la inclinación
       const distW = halfW / (tan * aspect);
       const distH = (halfH * 0.86) / tan;
       const dist = Math.max(distW, distH) * 1.12;
@@ -473,8 +532,11 @@ export default function Keyboard3D({ layout, sel, mapped, onSelect, onFallback }
 
     updateKeyTargets();
     resize();
+    if (stateRef.current.animationsEnabled) {
+      assembleStart = performance.now();
+      schedule();
+    }
 
-    // Repinta etiquetas cuando Figtree termine de cargar
     document.fonts?.ready?.then(() => {
       if (disposed) return;
       for (const e of entries) {
@@ -554,7 +616,6 @@ export default function Keyboard3D({ layout, sel, mapped, onSelect, onFallback }
       }
     };
 
-    // Hundir tecla al pulsar la tecla física (solo ventana enfocada y fuera de campos editables)
     const onKeyDown = (e) => {
       if (!document.hasFocus()) return;
       if (isEditableElement(e.target) || isEditableElement(document.activeElement)) return;
@@ -599,6 +660,7 @@ export default function Keyboard3D({ layout, sel, mapped, onSelect, onFallback }
     window.addEventListener("keydown", onKeyDown);
     window.addEventListener("keyup", onKeyUp);
     window.addEventListener("blur", onBlur);
+    document.addEventListener("visibilitychange", onVisibility);
 
     return () => {
       disposed = true;
@@ -611,7 +673,9 @@ export default function Keyboard3D({ layout, sel, mapped, onSelect, onFallback }
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keyup", onKeyUp);
       window.removeEventListener("blur", onBlur);
+      document.removeEventListener("visibilitychange", onVisibility);
       applyVisualsRef.current = () => {};
+      triggerAssembleRef.current = () => {};
 
       scene.traverse((o) => {
         o.geometry?.dispose?.();

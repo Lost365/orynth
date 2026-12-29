@@ -1,15 +1,54 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod devices;
 mod engine;
+mod games;
 mod hook;
+mod icons;
+mod radial;
 mod scan;
 
-use engine::{Engine, Store};
-use std::{fs, path::PathBuf, sync::{Arc, Mutex}};
-use tauri::{menu::{CheckMenuItem, Menu, MenuItem}, tray::TrayIconBuilder, AppHandle, Emitter, Manager, State, WindowEvent};
+use engine::{AutoSwitchState, Engine, Store};
+use games::DetectedGame;
+use serde::Serialize;
+use std::{
+    collections::{HashMap, HashSet},
+    fs,
+    path::PathBuf,
+    sync::{Arc, Mutex},
+    thread,
+    time::Duration,
+};
+use tauri::{
+    menu::{CheckMenuItem, Menu, MenuItem},
+    tray::TrayIconBuilder,
+    AppHandle, Emitter, Manager, State, WindowEvent,
+};
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
 
 type Shared = Arc<Mutex<Engine>>;
+type SharedAuto = Arc<Mutex<AutoSwitchState>>;
+type SharedGames = Arc<Mutex<Vec<DetectedGame>>>;
+type SharedPrompted = Arc<Mutex<HashSet<String>>>;
+
+#[derive(Clone, Serialize)]
+struct HookStatus {
+    installed: bool,
+    enabled: bool,
+    paused_for_game: Option<String>,
+}
+
+#[derive(Clone, Serialize)]
+struct ProfileSwitched {
+    profile: String,
+    reason: String,
+}
+
+#[derive(Clone, Serialize)]
+struct UnknownFullscreenEvent {
+    exe_name: String,
+    exe_path: String,
+    icon: Option<String>,
+}
 
 fn file(app: &AppHandle) -> Result<PathBuf, String> {
     let dir = app.path().app_config_dir().map_err(|e| e.to_string())?;
@@ -17,24 +56,31 @@ fn file(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(dir.join("profiles.json"))
 }
 
-#[tauri::command]
-fn get_store(engine: State<Shared>) -> Store {
-    engine.lock().unwrap().store.clone()
-}
-
 fn menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
-    let (store, enabled) = {
+    let (store, enabled, paused_exe) = {
         let state = app.state::<Shared>();
         let e = state.lock().unwrap();
-        (e.store.clone(), e.enabled)
+        (e.store.clone(), e.enabled, e.active_game_exe.clone())
     };
     let auto = app.autolaunch().is_enabled().unwrap_or(false);
     let m = Menu::new(app)?;
     m.append(&MenuItem::with_id(app, "open", "Abrir Orynth", true, None::<&str>)?)?;
-    m.append(&CheckMenuItem::with_id(app, "toggle", "Remapeo activo", true, enabled, None::<&str>)?)?;
+    let toggle_label = if let Some(ref exe) = paused_exe {
+        format!("Remapeo pausado ({exe})")
+    } else {
+        "Remapeo activo".to_string()
+    };
+    m.append(&CheckMenuItem::with_id(app, "toggle", toggle_label, true, enabled && paused_exe.is_none(), None::<&str>)?)?;
     for name in store.profiles.keys() {
         let label = format!("Perfil: {name}");
-        m.append(&CheckMenuItem::with_id(app, format!("p:{name}"), label, true, *name == store.active, None::<&str>)?)?;
+        m.append(&CheckMenuItem::with_id(
+            app,
+            format!("p:{name}"),
+            label,
+            true,
+            *name == store.active,
+            None::<&str>,
+        )?)?;
     }
     m.append(&CheckMenuItem::with_id(app, "auto", "Iniciar con Windows", true, auto, None::<&str>)?)?;
     m.append(&MenuItem::with_id(app, "quit", "Salir", true, None::<&str>)?)?;
@@ -45,6 +91,22 @@ fn refresh(app: &AppHandle) {
     if let (Some(tray), Ok(m)) = (app.tray_by_id("main"), menu(app)) {
         let _ = tray.set_menu(Some(m));
     }
+}
+
+fn emit_hook_status(app: &AppHandle) {
+    let (enabled, paused) = {
+        let state = app.state::<Shared>();
+        let e = state.lock().unwrap();
+        (e.enabled, e.active_game_exe.clone())
+    };
+    let _ = app.emit(
+        "hook-status",
+        HookStatus {
+            installed: hook::is_installed(),
+            enabled,
+            paused_for_game: paused,
+        },
+    );
 }
 
 fn persist(app: &AppHandle, store: Store) -> Result<(), String> {
@@ -62,14 +124,56 @@ where
     let mut store = app.state::<Shared>().lock().unwrap().store.clone();
     f(&mut store)?;
     persist(app, store.clone())?;
+    let _ = app.emit("store", store.clone());
     Ok(store)
 }
 
 #[tauri::command]
+fn get_store(engine: State<Shared>) -> Store {
+    engine.lock().unwrap().store.clone()
+}
+
+#[tauri::command]
 fn save_store(app: AppHandle, store: Store) -> Result<(), String> {
+    let prev_active = app.state::<Shared>().lock().unwrap().store.active.clone();
     let mut next = store;
     next.ensure_defaults();
-    persist(&app, next)
+    let active_changed = next.active != prev_active;
+    if active_changed {
+        app.state::<SharedAuto>().lock().unwrap().on_manual_switch();
+    }
+    persist(&app, next.clone())?;
+    let _ = app.emit("store", next.clone());
+    if active_changed {
+        let _ = app.emit(
+            "profile-switched",
+            ProfileSwitched {
+                profile: next.active,
+                reason: "manual".into(),
+            },
+        );
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn select_profile(app: AppHandle, name: String, reason: Option<String>) -> Result<Store, String> {
+    let store = mutate_store(&app, |s| {
+        if !s.profiles.contains_key(&name) {
+            return Err(format!("No existe el perfil «{name}»."));
+        }
+        s.active = name.clone();
+        Ok(())
+    })?;
+    app.state::<SharedAuto>().lock().unwrap().on_manual_switch();
+    let _ = app.emit(
+        "profile-switched",
+        ProfileSwitched {
+            profile: name,
+            reason: reason.unwrap_or_else(|| "manual".into()),
+        },
+    );
+    Ok(store)
 }
 
 #[tauri::command]
@@ -101,8 +205,96 @@ fn set_profile_exes(app: AppHandle, name: String, exes: Vec<String>) -> Result<S
 }
 
 #[tauri::command]
+fn assign_exe_to_profile(
+    app: AppHandle,
+    exe: String,
+    profile: Option<String>,
+) -> Result<Store, String> {
+    mutate_store(&app, |s| s.assign_exe_to_profile(&exe, profile.as_deref()))
+}
+
+#[tauri::command]
 fn set_game_paused(app: AppHandle, exe: String, paused: bool) -> Result<Store, String> {
     mutate_store(&app, |s| s.set_game_paused(&exe, paused))
+}
+
+#[tauri::command]
+fn set_game_custom(app: AppHandle, exe: String, custom: bool) -> Result<Store, String> {
+    mutate_store(&app, |s| s.set_game_custom(&exe, custom))
+}
+
+#[tauri::command]
+fn set_game_ignored(app: AppHandle, exe: String, ignored: bool) -> Result<Store, String> {
+    mutate_store(&app, |s| s.set_game_ignored(&exe, ignored))
+}
+
+#[tauri::command]
+fn set_auto_switch(app: AppHandle, enabled: bool) -> Result<Store, String> {
+    mutate_store(&app, |s| {
+        s.settings.auto_switch = enabled;
+        Ok(())
+    })
+}
+
+#[tauri::command]
+fn set_animations_enabled(app: AppHandle, enabled: bool) -> Result<Store, String> {
+    mutate_store(&app, |s| {
+        s.settings.animations_enabled = enabled;
+        Ok(())
+    })
+}
+
+#[tauri::command]
+fn set_radial_hotkey(app: AppHandle, codes: Vec<u16>) -> Result<Store, String> {
+    let store = mutate_store(&app, |s| {
+        s.settings.radial_hotkey = codes.clone();
+        Ok(())
+    })?;
+    radial::update_hotkey(codes);
+    Ok(store)
+}
+
+#[tauri::command]
+fn get_radial_status() -> radial::RadialStatus {
+    radial::current_status()
+}
+
+#[tauri::command]
+fn get_hook_status(engine: State<Shared>) -> HookStatus {
+    let e = engine.lock().unwrap();
+    HookStatus {
+        installed: hook::is_installed(),
+        enabled: e.enabled,
+        paused_for_game: e.active_game_exe.clone(),
+    }
+}
+
+#[tauri::command]
+fn get_preset_icons() -> HashMap<String, String> {
+    icons::preset_icons()
+}
+
+#[tauri::command]
+fn detect_games(cache: State<SharedGames>) -> Vec<DetectedGame> {
+    let list = cache.lock().unwrap().clone();
+    if !list.is_empty() {
+        return list;
+    }
+    let found = games::detect_all_games();
+    *cache.lock().unwrap() = found.clone();
+    found
+}
+
+#[tauri::command]
+fn refresh_games(cache: State<SharedGames>) -> Vec<DetectedGame> {
+    let found = games::detect_all_games();
+    *cache.lock().unwrap() = found.clone();
+    found
+}
+
+#[tauri::command]
+fn list_open_windows() -> Vec<games::OpenWindowInfo> {
+    games::list_open_windows()
 }
 
 #[tauri::command]
@@ -118,8 +310,17 @@ fn list_keyboards() -> Vec<String> {
 /// Devuelve el estado anterior.
 #[tauri::command]
 fn set_enabled(app: AppHandle, enabled: bool) -> bool {
-    let old = std::mem::replace(&mut app.state::<Shared>().lock().unwrap().enabled, enabled);
+    let (old, paused_for_game) = {
+        let state = app.state::<Shared>();
+        let mut e = state.lock().unwrap();
+        let old = std::mem::replace(&mut e.enabled, enabled);
+        (old, e.paused_for_game)
+    };
+    if !paused_for_game {
+        hook::set_installed(enabled);
+    }
     refresh(&app);
+    emit_hook_status(&app);
     old
 }
 
@@ -136,41 +337,224 @@ fn on_menu(app: &AppHandle, id: &str) {
         "open" => show(app),
         "quit" => app.exit(0),
         "toggle" => {
-            {
+            let (now_enabled, paused) = {
                 let state = app.state::<Shared>();
                 let mut e = state.lock().unwrap();
                 e.enabled = !e.enabled;
+                (e.enabled, e.paused_for_game)
+            };
+            if !paused {
+                hook::set_installed(now_enabled);
             }
             refresh(app);
+            emit_hook_status(app);
         }
         "auto" => {
             let auto = app.autolaunch();
-            let result = if auto.is_enabled().unwrap_or(false) { auto.disable() } else { auto.enable() };
-            if let Err(e) = result { eprintln!("Autoinicio: {e}"); }
+            let result = if auto.is_enabled().unwrap_or(false) {
+                auto.disable()
+            } else {
+                auto.enable()
+            };
+            if let Err(e) = result {
+                eprintln!("Autoinicio: {e}");
+            }
             refresh(app);
         }
-        _ => if let Some(name) = id.strip_prefix("p:") {
-            let mut store = app.state::<Shared>().lock().unwrap().store.clone();
-            store.active = name.to_string();
-            if persist(app, store.clone()).is_ok() {
-                let _ = app.emit("store", store);
+        _ => {
+            if let Some(name) = id.strip_prefix("p:") {
+                let _ = select_profile(app.clone(), name.to_string(), Some("bandeja".into()));
             }
         }
     }
 }
 
+fn start_game_monitor(
+    app: AppHandle,
+    engine: Shared,
+    auto_state: SharedAuto,
+    games_cache: SharedGames,
+    prompted: SharedPrompted,
+) {
+    thread::spawn(move || {
+        // Detección inicial de launchers en segundo plano (sin bloquear el arranque de la UI)
+        let initial = games::detect_all_games();
+        *games_cache.lock().unwrap() = initial.clone();
+        let _ = app.emit("games-updated", initial);
+
+        let mut last_paused_flag = false;
+        loop {
+            thread::sleep(Duration::from_millis(450));
+            let Some((_, exe_name, exe_path, is_fullscreen)) = games::foreground_window_info()
+            else {
+                continue;
+            };
+
+            let (store, enabled) = {
+                let e = engine.lock().unwrap();
+                (e.store.clone(), e.enabled)
+            };
+
+            let is_ignored = store
+                .settings
+                .ignored_game_exes
+                .iter()
+                .any(|x| x == &exe_name);
+            let is_custom = store
+                .settings
+                .custom_game_exes
+                .iter()
+                .any(|x| x == &exe_name);
+
+            // Coincidencia por carpeta de instalación en los launchers detectados
+            let matched_game = if is_ignored {
+                None
+            } else {
+                games_cache
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .find(|g| {
+                        let g_ignored = g
+                            .exe_name
+                            .as_deref()
+                            .map(|n| store.settings.ignored_game_exes.iter().any(|x| x == n))
+                            .unwrap_or(false);
+                        !g_ignored && games::exe_matches_install_dir(&exe_path, &g.install_dir)
+                    })
+                    .cloned()
+            };
+
+            // Preguntar una sola vez si hay un programa a pantalla completa no reconocido
+            if matched_game.is_none()
+                && !is_custom
+                && !is_ignored
+                && is_fullscreen
+                && !games::is_known_non_game(&exe_name)
+                && prompted.lock().unwrap().insert(exe_name.clone())
+            {
+                let icon = icons::extract_exe_icon(&exe_path);
+                let _ = app.emit(
+                    "unknown-fullscreen",
+                    UnknownFullscreenEvent {
+                        exe_name: exe_name.clone(),
+                        exe_path: exe_path.clone(),
+                        icon,
+                    },
+                );
+            }
+
+            let game_key = if let Some(ref g) = matched_game {
+                Some(g.id.clone())
+            } else if is_custom {
+                Some(format!("custom:{exe_name}"))
+            } else {
+                None
+            };
+
+            // Pausa real del hook (por anticheat), configurada por juego (.exe)
+            let should_pause = game_key.is_some()
+                && (store.is_game_paused(&exe_name)
+                    || matched_game
+                        .as_ref()
+                        .and_then(|g| g.exe_name.as_deref())
+                        .map(|n| store.is_game_paused(n))
+                        .unwrap_or(false));
+
+            if should_pause != last_paused_flag {
+                last_paused_flag = should_pause;
+                {
+                    let mut e = engine.lock().unwrap();
+                    e.paused_for_game = should_pause;
+                    e.active_game_exe = if should_pause {
+                        Some(exe_name.clone())
+                    } else {
+                        None
+                    };
+                }
+                if should_pause {
+                    hook::set_installed(false);
+                } else if enabled {
+                    hook::set_installed(true);
+                }
+                refresh(&app);
+                emit_hook_status(&app);
+            }
+
+            // Determinar perfil asociado al juego (por .exe actual o por exe representativo de la carpeta)
+            let mapped_profile = if game_key.is_some() {
+                store.profile_for_exe(&exe_name).or_else(|| {
+                    matched_game
+                        .as_ref()
+                        .and_then(|g| g.exe_name.as_deref())
+                        .and_then(|n| store.profile_for_exe(n))
+                })
+            } else {
+                None
+            };
+
+            let switch_target = auto_state.lock().unwrap().on_foreground_game(
+                &store.active,
+                store.settings.auto_switch,
+                game_key.as_deref(),
+                mapped_profile.as_deref(),
+            );
+
+            if let Some(target) = switch_target {
+                if store.profiles.contains_key(&target) {
+                    let mut next = store.clone();
+                    next.active = target.clone();
+                    if persist(&app, next.clone()).is_ok() {
+                        let _ = app.emit("store", next);
+                        let reason = if let Some(ref g) = matched_game {
+                            format!("auto:{}", g.name)
+                        } else if game_key.is_some() {
+                            format!("auto:{exe_name}")
+                        } else {
+                            "return".into()
+                        };
+                        let _ = app.emit(
+                            "profile-switched",
+                            ProfileSwitched {
+                                profile: target,
+                                reason,
+                            },
+                        );
+                    }
+                }
+            }
+        }
+    });
+}
+
 fn main() {
     tauri::Builder::default()
-        .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec!["--hidden"])))
+        .plugin(tauri_plugin_autostart::init(
+            MacosLauncher::LaunchAgent,
+            Some(vec!["--hidden"]),
+        ))
         .invoke_handler(tauri::generate_handler![
             get_store,
             save_store,
+            select_profile,
             duplicate_profile,
             delete_profile,
             restore_default_profile,
             restore_missing_defaults,
             set_profile_exes,
+            assign_exe_to_profile,
             set_game_paused,
+            set_game_custom,
+            set_game_ignored,
+            set_auto_switch,
+            set_animations_enabled,
+            set_radial_hotkey,
+            get_radial_status,
+            get_hook_status,
+            get_preset_icons,
+            detect_games,
+            refresh_games,
+            list_open_windows,
             started_hidden,
             list_keyboards,
             set_enabled,
@@ -178,21 +562,38 @@ fn main() {
             scan::stop_scan
         ])
         .setup(|app| {
-            let mut store: Store = file(app.handle()).ok()
+            let mut store: Store = file(app.handle())
+                .ok()
                 .and_then(|p| fs::read_to_string(p).ok())
                 .and_then(|s| serde_json::from_str(&s).ok())
                 .unwrap_or_default();
-            let upgraded = store.ensure_defaults();
-            if upgraded {
+            if store.ensure_defaults() {
                 if let Ok(path) = file(app.handle()) {
                     if let Ok(json) = serde_json::to_string_pretty(&store) {
                         let _ = fs::write(path, json);
                     }
                 }
             }
+            let initial_hotkey = store.settings.radial_hotkey.clone();
             let engine: Shared = Arc::new(Mutex::new(Engine::new(store)));
+            let auto_state: SharedAuto = Arc::new(Mutex::new(AutoSwitchState::default()));
+            let games_cache: SharedGames = Arc::new(Mutex::new(Vec::new()));
+            let prompted: SharedPrompted = Arc::new(Mutex::new(HashSet::new()));
+
             app.manage(engine.clone());
-            hook::start(engine);
+            app.manage(auto_state.clone());
+            app.manage(games_cache.clone());
+            app.manage(prompted.clone());
+
+            hook::start(engine.clone());
+            radial::start(app.handle().clone(), initial_hotkey);
+            start_game_monitor(
+                app.handle().clone(),
+                engine,
+                auto_state,
+                games_cache,
+                prompted,
+            );
 
             TrayIconBuilder::with_id("main")
                 .icon(tauri::include_image!("icons/tray.png"))
@@ -205,9 +606,11 @@ fn main() {
             Ok(())
         })
         .on_window_event(|window, event| {
-            if let WindowEvent::CloseRequested { api, .. } = event {
-                api.prevent_close(); // cerrar = quedarse en la bandeja
-                let _ = window.hide();
+            if window.label() == "main" {
+                if let WindowEvent::CloseRequested { api, .. } = event {
+                    api.prevent_close(); // cerrar = quedarse en la bandeja
+                    let _ = window.hide();
+                }
             }
         })
         .run(tauri::generate_context!())
