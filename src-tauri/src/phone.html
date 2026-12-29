@@ -1,0 +1,19 @@
+<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Orynth</title>
+<body style="background:#000;color:#eee;font:16px system-ui;padding:24px;text-align:center">
+<h2>Orynth</h2><p>Toma la foto desde arriba, derecha, con luz pareja y el teclado llenando el encuadre.</p>
+<label style="display:block;background:#7a3aea;color:#000;padding:16px;border-radius:8px">Tomar foto<input id="f" type="file" accept="image/*" capture="environment" hidden></label>
+<p id="s" role="status"></p>
+<script>
+f.onchange = async () => {
+  try {
+    s.textContent = "Enviando…";
+    const img = await createImageBitmap(f.files[0]);
+    const k = Math.min(1, 1600 / Math.max(img.width, img.height));
+    const c = document.createElement("canvas");
+    c.width = img.width * k; c.height = img.height * k;
+    c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+    const r = await fetch(location.pathname, { method: "POST", body: c.toDataURL("image/jpeg", 0.85) });
+    s.textContent = r.ok ? "Listo. Revisa tu PC." : "El código venció. Genera otro QR en el PC.";
+  } catch { s.textContent = "No se pudo enviar. Verifica que ambos estén en la misma red Wi-Fi."; }
+};
+</script>
