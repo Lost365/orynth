@@ -82,6 +82,7 @@ fn show(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.show();
         let _ = w.set_focus();
+        let _ = app.emit("window-shown", ());
     }
 }
 

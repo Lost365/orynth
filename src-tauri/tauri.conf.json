@@ -4,6 +4,6 @@
   "version": "0.1.0",
   "identifier": "com.orynth.utility",
   "build": { "beforeDevCommand": "npm run dev", "devUrl": "http://localhost:1420", "beforeBuildCommand": "npm run build", "frontendDist": "../dist" },
-  "app": { "windows": [{ "title": "Orynth", "visible": false, "width": 1280, "height": 620, "minWidth": 1000, "minHeight": 520 }] },
+  "app": { "windows": [{ "title": "Orynth", "visible": false, "backgroundColor": "#0a0a0a", "width": 1280, "height": 620, "minWidth": 1000, "minHeight": 520 }] },
   "bundle": { "active": true, "targets": "nsis", "icon": ["icons/icon.ico", "icons/icon.png"] }
 }
