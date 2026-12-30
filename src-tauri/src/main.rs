@@ -31,6 +31,82 @@ type Shared = Arc<Mutex<Engine>>;
 type SharedAuto = Arc<Mutex<AutoSwitchState>>;
 type SharedGames = Arc<Mutex<Vec<DetectedGame>>>;
 type SharedPrompted = Arc<Mutex<HashSet<String>>>;
+type SharedLoadWarning = Arc<Mutex<Option<String>>>;
+
+fn acquire_single_instance() -> bool {
+    use windows_sys::Win32::Foundation::{GetLastError, ERROR_ALREADY_EXISTS};
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn CreateMutexW(
+            lp_mutex_attributes: *const std::ffi::c_void,
+            b_initial_owner: i32,
+            lp_name: *const u16,
+        ) -> *mut std::ffi::c_void;
+    }
+    let name: Vec<u16> = "Local\\OrynthUtilitySingleInstanceMutex\0"
+        .encode_utf16()
+        .collect();
+    unsafe {
+        let handle = CreateMutexW(std::ptr::null(), 1, name.as_ptr());
+        if handle.is_null() {
+            return true; // No bloquear si Windows no permite crear el mutex
+        }
+        // Mantener el handle vivo durante toda la vida del proceso (sin CloseHandle)
+        GetLastError() != ERROR_ALREADY_EXISTS
+    }
+}
+
+/// Carga `profiles.json` sin sobrescribir jamás un archivo existente si no se puede leer o parsear.
+fn load_store_safe(app: &AppHandle) -> (Store, Option<String>) {
+    let path = match file(app) {
+        Ok(p) => p,
+        Err(e) => {
+            return (
+                Store::default(),
+                Some(format!("No se pudo acceder a la carpeta de configuración: {e}")),
+            );
+        }
+    };
+
+    if !path.exists() {
+        let store = Store::default();
+        if let Ok(json) = serde_json::to_string_pretty(&store) {
+            let _ = fs::write(&path, json);
+        }
+        return (store, None);
+    }
+
+    let raw = match fs::read_to_string(&path) {
+        Ok(text) => text,
+        Err(e) => {
+            return (
+                Store::default(),
+                Some(format!(
+                    "No se pudo leer profiles.json ({e}). Se conservó tu archivo intacto; no se sobrescribirá."
+                )),
+            );
+        }
+    };
+
+    let mut store: Store = match serde_json::from_str(&raw) {
+        Ok(s) => s,
+        Err(e) => {
+            return (
+                Store::default(),
+                Some(format!(
+                    "profiles.json está dañado o tiene formato inválido ({e}). Se conservó tu archivo intacto; no se sobrescribirá."
+                )),
+            );
+        }
+    };
+
+    if store.ensure_defaults() {
+        if let Ok(json) = serde_json::to_string_pretty(&store) {
+            let _ = fs::write(&path, json);
+        }
+    }
+    (store, None)
+}
 
 #[derive(Clone, Serialize)]
 struct HookStatus {
@@ -156,6 +232,13 @@ fn emit_hook_status(app: &AppHandle) {
 }
 
 fn persist(app: &AppHandle, store: Store) -> Result<(), String> {
+    if let Some(warn) = app.try_state::<SharedLoadWarning>() {
+        if let Some(msg) = warn.lock().unwrap().clone() {
+            return Err(format!(
+                "Guardado bloqueado para proteger tu archivo: {msg}"
+            ));
+        }
+    }
     let json = serde_json::to_string_pretty(&store).map_err(|e| e.to_string())?;
     fs::write(file(app)?, json).map_err(|e| e.to_string())?;
     app.state::<Shared>().lock().unwrap().store = store;
@@ -177,6 +260,11 @@ where
 #[tauri::command]
 fn get_store(engine: State<Shared>) -> Store {
     engine.lock().unwrap().store.clone()
+}
+
+#[tauri::command]
+fn get_load_warning(warning: State<SharedLoadWarning>) -> Option<String> {
+    warning.lock().unwrap().clone()
 }
 
 #[tauri::command]
@@ -766,6 +854,10 @@ fn start_game_monitor(
 }
 
 fn main() {
+    if !acquire_single_instance() {
+        return;
+    }
+
     tauri::Builder::default()
         .plugin(tauri_plugin_autostart::init(
             MacosLauncher::LaunchAgent,
@@ -773,6 +865,7 @@ fn main() {
         ))
         .invoke_handler(tauri::generate_handler![
             get_store,
+            get_load_warning,
             save_store,
             select_profile,
             duplicate_profile,
@@ -820,25 +913,17 @@ fn main() {
             scan::stop_scan
         ])
         .setup(|app| {
-            let mut store: Store = file(app.handle())
-                .ok()
-                .and_then(|p| fs::read_to_string(p).ok())
-                .and_then(|s| serde_json::from_str(&s).ok())
-                .unwrap_or_default();
-            if store.ensure_defaults() {
-                if let Ok(path) = file(app.handle()) {
-                    if let Ok(json) = serde_json::to_string_pretty(&store) {
-                        let _ = fs::write(path, json);
-                    }
-                }
-            }
+            // 1. Registrar el estado INMEDIATAMENTE antes de cualquier I/O lento o ventana
+            let (store, load_warning) = load_store_safe(app.handle());
             let initial_hotkey = store.settings.radial_hotkey.clone();
             let initial_actions_hotkey = store.settings.action_wheel_hotkey.clone();
             let initial_emergency_hotkey = store.settings.emergency_hotkey.clone();
+
             let engine: Shared = Arc::new(Mutex::new(Engine::new(store)));
             let auto_state: SharedAuto = Arc::new(Mutex::new(AutoSwitchState::default()));
             let games_cache: SharedGames = Arc::new(Mutex::new(Vec::new()));
             let prompted: SharedPrompted = Arc::new(Mutex::new(HashSet::new()));
+            let warning_state: SharedLoadWarning = Arc::new(Mutex::new(load_warning));
             let ptr_path = pointer::backup_file_path(app.handle())
                 .unwrap_or_else(|_| PathBuf::from("pointer_backup.json"));
             let ptr_mgr: pointer::SharedPointer =
@@ -848,6 +933,7 @@ fn main() {
             app.manage(auto_state.clone());
             app.manage(games_cache.clone());
             app.manage(prompted.clone());
+            app.manage(warning_state);
             app.manage(ptr_mgr);
 
             hook::start(engine.clone());

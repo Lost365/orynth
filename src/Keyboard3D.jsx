@@ -151,9 +151,8 @@ export default function Keyboard3D({
       return;
     }
 
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+    renderer.shadowMap.enabled = false;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.06;
     el.appendChild(renderer.domElement);
@@ -517,7 +516,7 @@ export default function Keyboard3D({
       const h = el.clientHeight;
       if (!w || !h) return;
       const aspect = w / h;
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
       renderer.setSize(w, h);
       camera.aspect = aspect;
       camera.updateProjectionMatrix();

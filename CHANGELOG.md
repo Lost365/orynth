@@ -5,6 +5,19 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ---
 
+## [0.13.0] - 2026-12-30
+
+### Added
+- **Default 2.5D CSS/SVG view (zero WebGL)** (`src/Keyboard25D.jsx`, `src/Mouse25D.jsx`, `src/DevicePreview25D.jsx`): replaces WebGL thumbnails in **Dispositivos** and defaults both editors to lightweight 2.5D views with volume, soft shadows, subtle tilt, mouse callout lines, and direct DOM keypress state (`classList`) to avoid re-rendering the entire keyboard per keystroke.
+- **Vista: 2.5D / 3D toggle** in **Ajustes**: `Keyboard3D` and `Mouse3D` are now lazy-loaded via `React.lazy` only when the user selects 3D; `Keyboard3D` disables `shadowMap` and caps `pixelRatio` at `1.5`.
+- **Command palette (`Ctrl + K`)** (`src/CommandPalette.jsx`, `src/App.jsx`, `src/styles.css`): instant fuzzy filtering with keyboard navigation (`↑`/`↓`/`Enter`/`Esc`) and a clickable topbar button to switch profiles, jump to any device editor or section, run emergency stop, toggle hook/animations, launch the scanner, or reopen the guide.
+
+### Fixed
+- **Startup state race & single-instance hotfix** (`src-tauri/src/main.rs`, `src/App.jsx`): added Win32 single-instance mutex (`Local\OrynthUtilitySingleInstanceMutex`), `load_store_safe()` so unreadable/corrupt `profiles.json` files are **never overwritten** (warning banner + write lock), and a **Reintentar** button on startup error.
+- **Profile wheel hotkey reliability (`Ctrl + Alt + Space`)** (`src-tauri/src/radial.rs`): added `saw_all_down` grace check before closing on `GetAsyncKeyState` so the wheel cannot close instantaneously when `WM_HOTKEY` fires before the key state refreshes, and clarified conflict warnings involving Windows `Alt + Space`.
+
+---
+
 ## [0.12.0] - 2026-12-29
 
 ### Added

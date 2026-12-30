@@ -2621,3 +2621,321 @@ button:not(.btn-primary):not(.btn-danger):not(.nav-tab.on):not(.exe-remove):hove
   font-size: 11px;
   line-height: 1.2;
 }
+
+/* =========================================================
+   v0.13.0 — Buscador de comandos (Ctrl+K)
+   ========================================================= */
+
+.palette-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.palette-trigger kbd,
+.palette-kbd {
+  font-family: var(--font-sans);
+  font-size: 10.5px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: #dcd8ea;
+}
+
+.palette-backdrop {
+  align-items: flex-start;
+  padding-top: 12vh;
+}
+
+.palette-card {
+  width: min(560px, 92vw);
+  border-radius: 12px;
+  background: rgba(16, 16, 22, 0.92);
+  border: 1px solid rgba(164, 114, 255, 0.38);
+  backdrop-filter: blur(22px) saturate(140%);
+  -webkit-backdrop-filter: blur(22px) saturate(140%);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
+  overflow: hidden;
+}
+
+.palette-input-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.palette-icon {
+  color: #b794ff;
+  font-size: 14px;
+}
+
+.palette-input-row input {
+  flex: 1;
+  background: transparent;
+  border: none;
+  outline: none;
+  color: #fff;
+  font-size: 14px;
+  padding: 2px 0;
+}
+
+.palette-list {
+  list-style: none;
+  margin: 0;
+  padding: 6px;
+  max-height: 360px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.palette-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 10px;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #e9e7f0;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.palette-item.active {
+  background: rgba(122, 58, 234, 0.24);
+  border-color: rgba(122, 58, 234, 0.6);
+  color: #fff;
+}
+
+.palette-item-group {
+  font-size: 11px;
+  color: var(--mute);
+  flex-shrink: 0;
+}
+
+.palette-empty {
+  padding: 18px 12px;
+  text-align: center;
+  font-size: 12.5px;
+  color: var(--mute);
+}
+
+/* =========================================================
+   Vista 2.5D en CSS/SVG (predeterminada, cero WebGL)
+   ========================================================= */
+
+.dev25-wrap {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.dev25-model {
+  width: 86%;
+  height: 86%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.16s ease-out;
+  will-change: transform;
+}
+
+.dev25-svg {
+  width: 100%;
+  height: 100%;
+  filter: drop-shadow(0 10px 14px rgba(0, 0, 0, 0.55));
+}
+
+.k25-stage {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 18px;
+}
+
+.k25-board {
+  position: relative;
+  width: min(100%, 980px);
+  aspect-ratio: var(--cols) / var(--rows);
+  padding: 10px;
+  border-radius: 14px;
+  background: linear-gradient(160deg, #1b1a22 0%, #101016 100%);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow:
+    0 18px 0 #0a090e,
+    0 26px 40px rgba(0, 0, 0, 0.72),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  transition: transform 0.12s ease-out;
+  will-change: transform;
+}
+
+.k25-key {
+  position: absolute;
+  left: calc((var(--kx) / var(--cols)) * 100%);
+  top: calc((var(--ky) / var(--rows)) * 100%);
+  width: calc((var(--kw) / var(--cols)) * 100% - 4px);
+  height: calc((var(--kh) / var(--rows)) * 100% - 4px);
+  margin: 2px;
+  padding: 0;
+  border-radius: 7px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: linear-gradient(180deg, #272531 0%, #1b1a22 100%);
+  box-shadow:
+    0 4px 0 #0d0c12,
+    0 6px 10px rgba(0, 0, 0, 0.45),
+    inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  color: #e6e4ee;
+  font-family: var(--font-sans);
+  font-size: clamp(9px, 0.95vw, 12.5px);
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: transform 0.07s ease, box-shadow 0.07s ease, border-color 0.12s ease;
+}
+
+.k25-key:hover {
+  background: linear-gradient(180deg, #323040 0%, #23212c 100%);
+  border-color: rgba(255, 255, 255, 0.25);
+  transform: translateY(-1px);
+}
+
+.k25-key:active,
+.k25-key.pressed {
+  transform: translateY(3px);
+  box-shadow:
+    0 1px 0 #0d0c12,
+    0 2px 4px rgba(0, 0, 0, 0.55);
+}
+
+.k25-key.mapped {
+  background: linear-gradient(180deg, #2e2645 0%, #1f1a2f 100%);
+  border-color: rgba(122, 58, 234, 0.48);
+}
+
+.k25-key.sel {
+  background: linear-gradient(180deg, #3a2b61 0%, #251a40 100%);
+  border-color: #9c66ff;
+  box-shadow:
+    0 4px 0 #1c1033,
+    0 0 0 1px rgba(156, 102, 255, 0.45),
+    0 6px 14px rgba(122, 58, 234, 0.35);
+  color: #fff;
+}
+
+.k25-top {
+  pointer-events: none;
+  padding: 0 3px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.k25-bar {
+  position: absolute;
+  bottom: 4px;
+  left: 28%;
+  right: 28%;
+  height: 2.5px;
+  border-radius: 2px;
+  background: #8c52ff;
+  pointer-events: none;
+}
+
+.m25-stage {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.m25-wrap {
+  position: relative;
+  width: min(100%, 660px);
+  aspect-ratio: 420 / 340;
+  transition: transform 0.12s ease-out;
+  will-change: transform;
+}
+
+.m25-svg {
+  width: 100%;
+  height: 100%;
+}
+
+.m25-part {
+  cursor: pointer;
+  transition: opacity 0.12s ease, fill 0.12s ease;
+}
+
+.m25-part:hover {
+  opacity: 0.9;
+}
+
+.m25-labels {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 24%;
+  pointer-events: none;
+}
+
+.m25-labels.left {
+  left: 0;
+}
+
+.m25-labels.right {
+  right: 0;
+}
+
+.m25-label {
+  position: absolute;
+  transform: translateY(-50%);
+  width: 100%;
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 6px 9px;
+  border-radius: 7px;
+  background: rgba(16, 16, 22, 0.86);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: #f4f3f8;
+  text-align: left;
+  cursor: pointer;
+}
+
+.m25-label strong {
+  font-size: 11.5px;
+}
+
+.m25-label span {
+  font-size: 10px;
+  color: var(--mute);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.m25-label.mapped {
+  border-color: rgba(122, 58, 234, 0.55);
+}
+
+.m25-label.sel {
+  background: rgba(122, 58, 234, 0.24);
+  border-color: #9c66ff;
+}

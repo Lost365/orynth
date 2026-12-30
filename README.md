@@ -4,7 +4,7 @@
   <h3>Utilidad de código abierto para remapear teclados en Windows con interfaz 3D, detección automática de juegos y selector radial.</h3>
 
   <p>
-    <img src="https://img.shields.io/badge/versi%C3%B3n-0.12.0-7a3aea?style=flat-square" alt="Versión 0.12.0" />
+    <img src="https://img.shields.io/badge/versi%C3%B3n-0.13.0-7a3aea?style=flat-square" alt="Versión 0.13.0" />
     <img src="https://img.shields.io/badge/licencia-MIT%20(Open%20Source)-4ad08a?style=flat-square" alt="Licencia MIT" />
     <img src="https://img.shields.io/badge/plataforma-Windows%2010%2F11%20x64-1a1a22?style=flat-square" alt="Windows 10/11 x64" />
     <img src="https://img.shields.io/badge/Tauri-2-24C8DB?style=flat-square" alt="Tauri 2" />
@@ -28,6 +28,7 @@ La rama `main` está protegida en GitHub: ningún cambio se integra ni modifica 
 
 ## Características principales
 
+- **Buscador de comandos (`Ctrl + K`):** paleta rápida estilo Obsidian Glass dentro de la app para cambiar de perfil, abrir cualquier teclado/mouse, navegar entre secciones, activar/pausar remapeo, disparar parada de emergencia, lanzar el escáner y abrir la guía inicial.
 - **Rueda de acciones independiente (`Ctrl + Alt + A`):** segundo selector circular con efecto glass y sin robar foco (`SW_SHOWNOACTIVATE`) para **multimedia, programas y macros**, separado de la rueda de perfiles. Los programas incluidos en perfiles importados llegan **sin confirmar (`trusted = false`)** y no se ejecutan hasta que el usuario los revise y apruebe; el atajo de emergencia cierra inmediatamente cualquiera de las dos ruedas.
 - **Toque corto y pulsación larga (`Action::TapHold`):** asigna dos acciones distintas a una misma tecla o botón del mouse con tiempo umbral ajustable (`80–1000 ms` en UI, `50–5000 ms` en motor). Solo aplica a teclas configuradas; si pulsas otra tecla mientras espera, resuelve el toque corto primero en el flujo del hook para **no perder ni desordenar letras**, y el atajo de emergencia cancela cualquier espera pendiente.
 - **Grabador de macros en vivo (`src/MacroRecorder.jsx`):** graba únicamente mientras el usuario pulsa **Grabar**, con indicador rojo pulsante visible, aviso explícito de no grabar contraseñas, captura estrictamente en memoria (nada fuera de la macro), **pausas editables en ms**, reordenamiento/borrado de pasos y parada inmediata al activar el atajo de emergencia.
@@ -165,7 +166,21 @@ Todos los perfiles usan exclusivamente teclas `F1–F12` como disparadores:
 
 Consulta el registro estructurado completo en [CHANGELOG.md](CHANGELOG.md).
 
-### v0.12.0 — `2026-12-29` *(Última)*
+### v0.13.0 — `2026-12-30` *(Última)*
+- **Hotfix de arranque y protección de datos (`src-tauri/src/main.rs`, `src/App.jsx`):**
+  - Instancia única mediante mutex de Windows (`Local\OrynthUtilitySingleInstanceMutex`).
+  - `load_store_safe()` **nunca sobrescribe `profiles.json`** si el archivo existe y no se puede leer o parsear; conserva el archivo intacto, bloquea escrituras destructivas y muestra un aviso en pantalla.
+  - Estado registrado de inmediato en `setup()` y botón **Reintentar** en la pantalla de carga si `get_store` falla.
+  - Restauración automática de velocidad/precisión del puntero tras cierres forzados (`pointer_backup.json`).
+- **Vista 2.5D predeterminada sin WebGL (`src/Keyboard25D.jsx`, `src/Mouse25D.jsx`, `src/DevicePreview25D.jsx`):**
+  - Miniaturas 2.5D en SVG/CSS en **Dispositivos** (sin crear contextos WebGL).
+  - Teclado 2.5D con volumen, sombra, inclinación sutil y hundimiento físico manipulando el DOM directamente (`classList.toggle("pressed")`) para no re-renderizar todo el teclado en cada pulsación.
+  - Mouse 2.5D en SVG con líneas guía y etiquetas clicables.
+  - Selector **Vista: 2.5D / 3D** en **Ajustes**; **Three.js se carga con `React.lazy`** únicamente si el usuario elige `3D`, con `shadowMap.enabled = false` y `pixelRatio` limitado a `1.5`.
+- **Buscador de comandos (`src/CommandPalette.jsx`, `src/App.jsx`, `src/styles.css`):** paleta global `Ctrl + K` (y botón en la barra superior) con filtrado en vivo, navegación con `↑`/`↓`/`Enter`/`Esc` y acceso instantáneo a perfiles, dispositivos, vistas, parada de emergencia, escáner, animaciones y guía inicial.
+- **Estabilidad de `Ctrl + Alt + Espacio` (`src-tauri/src/radial.rs`):** evita el cierre prematuro cuando `GetAsyncKeyState` aún no refleja una tecla al recibir `WM_HOTKEY` (`saw_all_down` + ventana de gracia corta) y mejora el mensaje de aviso en conflictos con Windows (`Alt + Espacio`).
+
+### v0.12.0 — `2026-12-29`
 - **Rueda de acciones (`src-tauri/src/radial.rs`, `src-tauri/src/engine.rs`, `src/RadialOverlay.jsx`):** segundo atajo global `RegisterHotKey` (`Ctrl + Alt + A` por defecto, editable en **Ajustes** con aviso de conflicto) que reutiliza la ventana glass sin robar foco en modo `mode: "actions"` para **multimedia**, **programas** y **macros**.
 - **Protección contra programas en perfiles importados:** `ActionWheelItem.trusted` siempre se fuerza a `false` al importar un perfil (`import_profile`). `execute_action_wheel_item` bloquea la ejecución y emite `"program-confirm-required"` para mostrar la ruta exacta y exigir confirmación explícita (`confirm_and_run_program`).
 - **Parada de emergencia integrada:** `apply_emergency_pause` invoca `radial::force_cancel()`, cerrando inmediatamente cualquiera de las dos ruedas abiertas.
@@ -251,8 +266,8 @@ Consulta el registro estructurado completo en [CHANGELOG.md](CHANGELOG.md).
 
 Los instaladores oficiales para Windows (`.exe` NSIS) se publican en la sección **Releases** de GitHub (no se almacenan binarios dentro del historial de Git):
 
-- Última versión: **[`Orynth_0.12.0_x64-setup.exe`](https://github.com/Lost365/orynth/releases/download/v0.12.0/Orynth_0.12.0_x64-setup.exe)** · ([Release `v0.12.0`](https://github.com/Lost365/orynth/releases/tag/v0.12.0))
-- Versiones anteriores: **[`v0.11.0`](https://github.com/Lost365/orynth/releases/tag/v0.11.0)** · **[`v0.10.0`](https://github.com/Lost365/orynth/releases/tag/v0.10.0)** · **[`v0.9.0`](https://github.com/Lost365/orynth/releases/tag/v0.9.0)** · **[`v0.8.0`](https://github.com/Lost365/orynth/releases/tag/v0.8.0)** · **[`v0.7.0`](https://github.com/Lost365/orynth/releases/tag/v0.7.0)** · **[`v0.6.0`](https://github.com/Lost365/orynth/releases/tag/v0.6.0)** · **[`v0.5.0`](https://github.com/Lost365/orynth/releases/tag/v0.5.0)** · **[`v0.3.1`](https://github.com/Lost365/orynth/releases/tag/v0.3.1)** · **[`v0.3.0`](https://github.com/Lost365/orynth/releases/tag/v0.3.0)** · **[`v0.2.0`](https://github.com/Lost365/orynth/releases/tag/v0.2.0)** · **[`v0.1.0` (fuente)](https://github.com/Lost365/orynth/releases/tag/v0.1.0)**
+- Última versión: **[`Orynth_0.13.0_x64-setup.exe`](https://github.com/Lost365/orynth/releases/download/v0.13.0/Orynth_0.13.0_x64-setup.exe)** · ([Release `v0.13.0`](https://github.com/Lost365/orynth/releases/tag/v0.13.0))
+- Versiones anteriores: **[`v0.12.0`](https://github.com/Lost365/orynth/releases/tag/v0.12.0)** · **[`v0.11.0`](https://github.com/Lost365/orynth/releases/tag/v0.11.0)** · **[`v0.10.0`](https://github.com/Lost365/orynth/releases/tag/v0.10.0)** · **[`v0.9.0`](https://github.com/Lost365/orynth/releases/tag/v0.9.0)** · **[`v0.8.0`](https://github.com/Lost365/orynth/releases/tag/v0.8.0)** · **[`v0.7.0`](https://github.com/Lost365/orynth/releases/tag/v0.7.0)** · **[`v0.6.0`](https://github.com/Lost365/orynth/releases/tag/v0.6.0)** · **[`v0.5.0`](https://github.com/Lost365/orynth/releases/tag/v0.5.0)** · **[`v0.3.1`](https://github.com/Lost365/orynth/releases/tag/v0.3.1)** · **[`v0.3.0`](https://github.com/Lost365/orynth/releases/tag/v0.3.0)** · **[`v0.2.0`](https://github.com/Lost365/orynth/releases/tag/v0.2.0)** · **[`v0.1.0` (fuente)](https://github.com/Lost365/orynth/releases/tag/v0.1.0)**
 
 > **Consejo:** activa *Iniciar con Windows* únicamente desde la versión instalada, no desde `tauri dev`.
 

@@ -222,7 +222,7 @@ fn try_register_slot(
             registered: false,
             hotkey: codes.to_vec(),
             warning: Some(format!(
-                "El atajo de la {label} ya está ocupado por otra aplicación. Cámbialo en Ajustes."
+                "El atajo de la {label} ya está ocupado por otra aplicación (o Windows). Pulsa Ctrl + Alt + Espacio en ese orden o cámbialo en Ajustes."
             )),
         }
     };
@@ -264,8 +264,11 @@ fn run_radial_session(app: AppHandle, mode: RadialMode, wheel_mode: &'static str
     thread::spawn(move || {
         let mut canceled = false;
         let mut was_lbutton = key_is_down(VK_LBUTTON as u32);
+        let mut saw_all_down = false;
+        let mut ticks = 0u32;
         loop {
             thread::sleep(Duration::from_millis(20));
+            ticks = ticks.saturating_add(1);
             if key_is_down(VK_ESCAPE as u32) || IMPULSE_CANCEL.load(Ordering::SeqCst) {
                 canceled = true;
                 break;
@@ -286,7 +289,12 @@ fn run_radial_session(app: AppHandle, mode: RadialMode, wheel_mode: &'static str
             );
             match &mode {
                 RadialMode::Hotkey(vks) => {
-                    if vks.iter().any(|&vk| !key_is_down(vk)) {
+                    let all_down = vks.iter().all(|&vk| key_is_down(vk));
+                    if all_down {
+                        saw_all_down = true;
+                    }
+                    // Evita cierre instantáneo si Windows aún no reflejó una tecla al llegar WM_HOTKEY
+                    if !all_down && (saw_all_down || ticks >= 15) {
                         break;
                     }
                 }

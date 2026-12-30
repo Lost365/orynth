@@ -1,12 +1,17 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import Splash from "./Splash.jsx";
 import Scanner from "./Scanner.jsx";
-import Keyboard3D from "./Keyboard3D.jsx";
-import Mouse3D from "./Mouse3D.jsx";
-import DevicePreview3D from "./DevicePreview3D.jsx";
+import Keyboard25D from "./Keyboard25D.jsx";
+import Mouse25D from "./Mouse25D.jsx";
+import DevicePreview25D from "./DevicePreview25D.jsx";
 import MacroRecorder from "./MacroRecorder.jsx";
+import CommandPalette from "./CommandPalette.jsx";
+
+// 3D se carga bajo demanda solo si el usuario elige "Vista: 3D" en Ajustes
+const Keyboard3D = lazy(() => import("./Keyboard3D.jsx"));
+const Mouse3D = lazy(() => import("./Mouse3D.jsx"));
 import wordmark from "./assets/wordmark.png";
 import appIcon from "./assets/app-icon.png";
 import { ROWS, KEYS, CODES, MODS, LAYOUT_OPTIONS, buildLayout, nameOf } from "./layout.js";
@@ -19,7 +24,7 @@ import {
   mouseButtonLabel,
 } from "./actions.js";
 
-const APP_VERSION = "0.12.0";
+const APP_VERSION = "0.13.0";
 
 const DEFAULT_PROFILE_NAMES = [
   "Escritorio",
@@ -122,12 +127,11 @@ function DeviceCard({
             {device.vid}:{device.pid}
           </span>
         )}
-        <DevicePreview3D
+        <DevicePreview25D
           kind={device.kind}
           hovered={hovered}
           active={isEditing}
           pointer={pointer}
-          animationsEnabled={animationsEnabled}
         />
       </div>
 
@@ -228,6 +232,14 @@ function DeviceCard({
 
 export default function App() {
   const [store, setStore] = useState(null);
+  const [loadWarning, setLoadWarning] = useState(null);
+  const [viewMode, setViewMode] = useState(() => {
+    try {
+      return localStorage.getItem("orynth.viewMode") === "3d" ? "3d" : "2.5d";
+    } catch {
+      return "2.5d";
+    }
+  });
   const [sel, setSel] = useState(null);
   const [mods, setMods] = useState([]);
   const [name, setName] = useState("");
@@ -284,6 +296,7 @@ export default function App() {
   const [capturingHotkey, setCapturingHotkey] = useState(false);
   const [capturingActionHotkey, setCapturingActionHotkey] = useState(false);
   const [capturingEmergency, setCapturingEmergency] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
   const [programConfirm, setProgramConfirm] = useState(null);
   const [newWheelLabel, setNewWheelLabel] = useState("");
   const [newWheelType, setNewWheelType] = useState("media");
@@ -321,10 +334,18 @@ export default function App() {
       .finally(() => setDevicesLoading(false));
   };
 
-  useEffect(() => {
+  const loadInitialStore = () => {
+    setError("");
     invoke("get_store")
       .then(setStore)
       .catch((e) => setError(String(e)));
+    invoke("get_load_warning")
+      .then(setLoadWarning)
+      .catch(() => {});
+  };
+
+  useEffect(() => {
+    loadInitialStore();
     refreshDevices();
     invoke("get_preset_icons")
       .then(setPresetIcons)
@@ -437,6 +458,18 @@ export default function App() {
       offShown.then((f) => f());
     };
   }, []);
+
+  useEffect(() => {
+    const onGlobalKey = (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        if (capturingHotkey || capturingActionHotkey || capturingEmergency) return;
+        e.preventDefault();
+        setPaletteOpen((v) => !v);
+      }
+    };
+    window.addEventListener("keydown", onGlobalKey);
+    return () => window.removeEventListener("keydown", onGlobalKey);
+  }, [capturingHotkey, capturingActionHotkey, capturingEmergency]);
 
   useEffect(() => {
     if (!dialog) return;
@@ -569,6 +602,11 @@ export default function App() {
         {splashOverlay}
         <div className="loading-screen">
           <p className="loading">{error || "Cargando Orynth…"}</p>
+          {error && (
+            <button className="btn-primary" onClick={loadInitialStore}>
+              Reintentar
+            </button>
+          )}
         </div>
       </>
     );
@@ -864,11 +902,110 @@ export default function App() {
     ? deviceAliases[editingDevice.id] || editingDevice.raw_name
     : "";
 
+  const paletteCommands = [
+    {
+      id: "nav-devices",
+      label: "Ir a Dispositivos",
+      group: "Navegación",
+      keywords: "teclado mouse hid",
+      run: () => selectTopTab("dispositivos"),
+    },
+    {
+      id: "nav-games",
+      label: "Ir a Juegos",
+      group: "Navegación",
+      keywords: "steam epic riot auto",
+      run: () => selectTopTab("juegos"),
+    },
+    {
+      id: "nav-profiles",
+      label: "Ir a Perfiles",
+      group: "Navegación",
+      keywords: "renombrar exportar importar",
+      run: () => selectTopTab("perfiles"),
+    },
+    {
+      id: "nav-settings",
+      label: "Ir a Ajustes",
+      group: "Navegación",
+      keywords: "configuracion atajos rueda",
+      run: () => selectTopTab("ajustes"),
+    },
+    {
+      id: "act-emergency",
+      label: "Detener todo (emergencia)",
+      group: "Seguridad",
+      keywords: "pausar cancelar macro soltar",
+      run: () => invoke("trigger_emergency_stop"),
+    },
+    {
+      id: "act-toggle-hook",
+      label: hookStatus.enabled ? "Pausar remapeo" : "Reactivar remapeo",
+      group: "Seguridad",
+      keywords: "hook activar desactivar",
+      run: () => invoke("set_enabled", { enabled: !hookStatus.enabled }),
+    },
+    {
+      id: "act-scan",
+      label: "Escanear mi teclado (QR / foto)",
+      group: "Herramientas",
+      keywords: "camara perspectiva opencv",
+      run: () => setScanning(true),
+    },
+    {
+      id: "act-guide",
+      label: "Ver guía inicial",
+      group: "Ayuda",
+      keywords: "onboarding bienvenida tutorial",
+      run: () => runStoreCmd("set_onboarding_done", { done: false }),
+    },
+    {
+      id: "act-anims",
+      label: animationsEnabled ? "Desactivar animaciones" : "Activar animaciones",
+      group: "Preferencias",
+      keywords: "movimiento rendimiento 3d",
+      run: () => runStoreCmd("set_animations_enabled", { enabled: !animationsEnabled }),
+    },
+    {
+      id: "act-refresh-devices",
+      label: "Actualizar dispositivos conectados",
+      group: "Herramientas",
+      keywords: "hid usb recargar",
+      run: refreshDevices,
+    },
+    {
+      id: "act-refresh-games",
+      label: "Actualizar juegos detectados",
+      group: "Herramientas",
+      keywords: "steam epic launchers",
+      run: handleRefreshGames,
+    },
+    ...devices.map((d) => ({
+      id: `dev-${d.id}`,
+      label: `Editar ${deviceAliases[d.id] || d.raw_name}`,
+      group: d.kind === "mouse" ? "Mouse" : "Teclado",
+      keywords: `${d.vid || ""} ${d.pid || ""} ${d.kind}`,
+      run: () => openDeviceEditor(d),
+    })),
+    ...profileNames.map((p) => ({
+      id: `prof-${p}`,
+      label: `Cambiar a perfil: ${p}`,
+      group: "Perfil",
+      keywords: "activar seleccionar",
+      run: () => switchProfile(p),
+    })),
+  ];
+
   return (
     <>
       {splashOverlay}
       <div className={`app-shell-v2${animationsEnabled ? " anim-on" : " anim-off"}`}>
         {scanning && <Scanner onDone={useScan} onClose={() => setScanning(false)} />}
+        <CommandPalette
+          open={paletteOpen}
+          commands={paletteCommands}
+          onClose={() => setPaletteOpen(false)}
+        />
 
         {toast && (
           <div key={toast.id} className="toast" role="status">
@@ -1155,6 +1292,14 @@ export default function App() {
           </div>
 
           <div className="topbar-right">
+            <button
+              type="button"
+              className="btn-compact palette-trigger"
+              title="Buscar comandos (Ctrl+K)"
+              onClick={() => setPaletteOpen(true)}
+            >
+              Buscar <kbd>Ctrl+K</kbd>
+            </button>
             <div className="topbar-profile-picker" title="Perfil activo">
               <img src={iconForProfile(store.active)} alt="" className="profile-icon" />
               <select
@@ -1191,6 +1336,13 @@ export default function App() {
         </header>
 
         {/* Contenido principal */}
+        {loadWarning && (
+          <div className="emergency-banner" role="alert">
+            <span>
+              <strong>Aviso de configuración:</strong> {loadWarning}
+            </span>
+          </div>
+        )}
         {!hookStatus.enabled && !hookStatus.paused_for_game && (
           <div className="emergency-banner" role="status">
             <span>
@@ -1334,36 +1486,34 @@ export default function App() {
                 </header>
 
                 <div className="viewport">
-                  {!webglFailed ? (
-                    <Keyboard3D
+                  {viewMode === "3d" && !webglFailed ? (
+                    <Suspense
+                      fallback={
+                        <Keyboard25D
+                          layout={activeLayout}
+                          sel={sel}
+                          mapped={map}
+                          onSelect={selectKey}
+                        />
+                      }
+                    >
+                      <Keyboard3D
+                        layout={activeLayout}
+                        sel={sel}
+                        mapped={map}
+                        onSelect={selectKey}
+                        onFallback={() => setWebglFailed(true)}
+                        profileKey={store.active}
+                        animationsEnabled={animationsEnabled}
+                      />
+                    </Suspense>
+                  ) : (
+                    <Keyboard25D
                       layout={activeLayout}
                       sel={sel}
                       mapped={map}
                       onSelect={selectKey}
-                      onFallback={() => setWebglFailed(true)}
-                      profileKey={store.active}
-                      animationsEnabled={animationsEnabled}
                     />
-                  ) : (
-                    <div className="board">
-                      {ROWS.map((row, i) => (
-                        <div className="row" key={i}>
-                          {row.map((key) => (
-                            <button
-                              key={key.id}
-                              style={{ "--w": key.w }}
-                              title={describeAction(map[key.id])}
-                              className={`key${sel === key.id ? " sel" : ""}${
-                                map[key.id] ? " mapped" : ""
-                              }`}
-                              onClick={() => selectKey(key.id)}
-                            >
-                              {key.label}
-                            </button>
-                          ))}
-                        </div>
-                      ))}
-                    </div>
                   )}
                 </div>
 
@@ -1651,16 +1801,42 @@ export default function App() {
                 </header>
 
                 <div className="viewport mouse-viewport">
-                  <Mouse3D
-                    sel={mouseSel}
-                    mapped={mouseMap}
-                    onSelect={(btnId) => {
-                      setMouseSel(btnId);
-                      setMods([]);
-                      setSteps([]);
-                    }}
-                    animationsEnabled={animationsEnabled}
-                  />
+                  {viewMode === "3d" ? (
+                    <Suspense
+                      fallback={
+                        <Mouse25D
+                          sel={mouseSel}
+                          mapped={mouseMap}
+                          onSelect={(btnId) => {
+                            setMouseSel(btnId);
+                            setMods([]);
+                            setSteps([]);
+                          }}
+                        />
+                      }
+                    >
+                      <Mouse3D
+                        sel={mouseSel}
+                        mapped={mouseMap}
+                        onSelect={(btnId) => {
+                          setMouseSel(btnId);
+                          setMods([]);
+                          setSteps([]);
+                        }}
+                        animationsEnabled={animationsEnabled}
+                      />
+                    </Suspense>
+                  ) : (
+                    <Mouse25D
+                      sel={mouseSel}
+                      mapped={mouseMap}
+                      onSelect={(btnId) => {
+                        setMouseSel(btnId);
+                        setMods([]);
+                        setSteps([]);
+                      }}
+                    />
+                  )}
                 </div>
 
                 <footer className="stage-footer">
@@ -2341,6 +2517,44 @@ export default function App() {
               </header>
 
               <div className="settings-grid">
+                <div className="settings-card">
+                  <h2 className="section-title">Vista de dispositivos</h2>
+                  <div className="btn-row">
+                    <button
+                      type="button"
+                      className={viewMode === "2.5d" ? "btn-primary" : ""}
+                      onClick={() => {
+                        setViewMode("2.5d");
+                        try {
+                          localStorage.setItem("orynth.viewMode", "2.5d");
+                        } catch {
+                          // ignore
+                        }
+                      }}
+                    >
+                      2.5D (Rápido)
+                    </button>
+                    <button
+                      type="button"
+                      className={viewMode === "3d" ? "btn-primary" : ""}
+                      onClick={() => {
+                        setViewMode("3d");
+                        try {
+                          localStorage.setItem("orynth.viewMode", "3d");
+                        } catch {
+                          // ignore
+                        }
+                      }}
+                    >
+                      3D (WebGL)
+                    </button>
+                  </div>
+                  <p className="device-status">
+                    La vista <strong>2.5D</strong> en CSS/SVG es la predeterminada (sin WebGL,
+                    mínimo consumo de CPU/GPU). El motor 3D solo se carga si lo eliges aquí.
+                  </p>
+                </div>
+
                 <div className="settings-card">
                   <h2 className="section-title">Animaciones</h2>
                   <label className="toggle-row">
