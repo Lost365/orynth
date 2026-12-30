@@ -5,6 +5,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ---
 
+## [0.17.0] - 2026-12-30
+
+### Added
+- **Phase 3 — On-screen tools** (`src/ScreenPanel.jsx`, `src/App.jsx`): new **En pantalla** tab (and `Ctrl + K` shortcut), all off by default and immediately disabled on emergency stop (`stopSignal={emergencySeq}`).
+- Includes local WASD/click viewer for streaming, customizable crosshair preview (cross/dot/circle, color & size) with anticheat warning, local countdown timer, local quick notes (`localStorage`), and subtle cursor highlight ring.
+
+---
+
 ## [0.16.0] - 2026-12-30
 
 ### Added

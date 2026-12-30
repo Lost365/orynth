@@ -11,6 +11,7 @@ import MacroRecorder from "./MacroRecorder.jsx";
 import CommandPalette from "./CommandPalette.jsx";
 import Diagnostics from "./Diagnostics.jsx";
 import AudioPanel from "./AudioPanel.jsx";
+import ScreenPanel from "./ScreenPanel.jsx";
 
 // 3D se carga bajo demanda solo si el usuario elige "Vista: 3D" en Ajustes
 const Keyboard3D = lazy(() => import("./Keyboard3D.jsx"));
@@ -27,7 +28,7 @@ import {
   mouseButtonLabel,
 } from "./actions.js";
 
-const APP_VERSION = "0.16.0";
+const APP_VERSION = "0.17.0";
 
 const DEFAULT_PROFILE_NAMES = [
   "Escritorio",
@@ -986,6 +987,13 @@ export default function App() {
       run: () => selectTopTab("audio"),
     },
     {
+      id: "nav-screen",
+      label: "Ir a En pantalla",
+      group: "Navegación",
+      keywords: "wasd mira crosshair temporizador notas cursor",
+      run: () => selectTopTab("pantalla"),
+    },
+    {
       id: "nav-settings",
       label: "Ir a Ajustes",
       group: "Navegación",
@@ -1394,6 +1402,12 @@ export default function App() {
                 onClick={() => selectTopTab("audio")}
               >
                 Audio
+              </button>
+              <button
+                className={`topbar-link${tab === "pantalla" ? " on" : ""}`}
+                onClick={() => selectTopTab("pantalla")}
+              >
+                En pantalla
               </button>
               <button
                 className={`topbar-link${tab === "ajustes" ? " on" : ""}`}
@@ -2640,6 +2654,9 @@ export default function App() {
 
           {/* Pestaña Audio y captura (Fase 2) */}
           {tab === "audio" && <AudioPanel stopSignal={emergencySeq} />}
+
+          {/* Pestaña En pantalla (Fase 3) */}
+          {tab === "pantalla" && <ScreenPanel stopSignal={emergencySeq} />}
 
           {/* Pestaña Ajustes */}
           {tab === "ajustes" && (
