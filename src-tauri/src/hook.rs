@@ -654,3 +654,9 @@ pub fn trigger_media(key: MediaKey) {
 pub fn trigger_macro(steps: Vec<Step>) {
     play(steps);
 }
+
+/// Dispara una combinación puntual de scancodes (usado por capturas y clips de Windows/OBS).
+pub fn trigger_combo(codes: &[u16]) {
+    send_scancodes(codes, true);
+    send_scancodes(codes, false);
+}

@@ -655,6 +655,25 @@ fn set_enabled(app: AppHandle, enabled: bool) -> bool {
 /// Entra o sale del modo diagnóstico: siempre suelta todas las teclas/botones sintéticos
 /// y solo reactiva el remapeo si FUE Diagnóstico quien lo suspendió (nunca tras emergencia).
 #[tauri::command]
+fn trigger_capture_action(action: String) -> Result<(), String> {
+    match action.as_str() {
+        "win_clip" => hook::trigger_combo(&[0x15b, 0x38, 0x22]),       // Win + Alt + G
+        "win_screenshot" => hook::trigger_combo(&[0x15b, 0x38, 0x137]), // Win + Alt + Impr Pant
+        "win_record" => hook::trigger_combo(&[0x15b, 0x38, 0x13]),      // Win + Alt + R
+        "obs_record" => hook::trigger_combo(&[0x1d, 0x2a, 0x3c]),       // Ctrl + Shift + F2
+        "obs_replay" => hook::trigger_combo(&[0x1d, 0x2a, 0x3d]),       // Ctrl + Shift + F3
+        "mic_mute" => hook::trigger_combo(&[0x1d, 0x2a, 0x32]),         // Ctrl + Shift + M
+        "volume_mixer" => {
+            std::process::Command::new("sndvol.exe")
+                .spawn()
+                .map_err(|e| format!("No se pudo abrir el mezclador de Windows: {e}"))?;
+        }
+        other => return Err(format!("Acción de captura desconocida: {other}")),
+    }
+    Ok(())
+}
+
+#[tauri::command]
 fn set_diagnostic_mode(app: AppHandle, active: bool) -> bool {
     let _ = hook::emergency_stop();
     let (was_enabled, paused_for_game) = {
@@ -988,6 +1007,7 @@ fn main() {
             restore_pointer,
             set_enabled,
             set_diagnostic_mode,
+            trigger_capture_action,
             scan::start_scan,
             scan::stop_scan
         ])

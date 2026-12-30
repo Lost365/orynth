@@ -5,6 +5,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ---
 
+## [0.16.0] - 2026-12-30
+
+### Added
+- **Phase 2 — Audio & capture** (`src/AudioPanel.jsx`, `src-tauri/src/main.rs`, `src-tauri/src/hook.rs`, `src/App.jsx`): new **Audio** tab (and `Ctrl + K` shortcut).
+- **Local soundboard**: never auto-plays; requires explicit user click, includes volume slider, **■ Detener todo** button, instant cut on emergency stop (`stopSignal={emergencySeq}`), refuses untrusted imported audio (`!trusted`), and includes a short VB-Cable guide for Discord.
+- **Volume mixer & native capture triggers** (`trigger_capture_action`): launches Windows Volume Mixer (`sndvol.exe`), sends Discord mute (`Ctrl+Shift+M`), and triggers Xbox Game Bar (`Win+Alt+G`, `Win+Alt+Impr Pant`, `Win+Alt+R`) or OBS (`Ctrl+Shift+F2/F3`) shortcuts without injecting into games.
+
+---
+
 ## [0.15.0] - 2026-12-30
 
 ### Added

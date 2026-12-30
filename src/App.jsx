@@ -10,6 +10,7 @@ import DevicePreview25D from "./DevicePreview25D.jsx";
 import MacroRecorder from "./MacroRecorder.jsx";
 import CommandPalette from "./CommandPalette.jsx";
 import Diagnostics from "./Diagnostics.jsx";
+import AudioPanel from "./AudioPanel.jsx";
 
 // 3D se carga bajo demanda solo si el usuario elige "Vista: 3D" en Ajustes
 const Keyboard3D = lazy(() => import("./Keyboard3D.jsx"));
@@ -26,7 +27,7 @@ import {
   mouseButtonLabel,
 } from "./actions.js";
 
-const APP_VERSION = "0.15.0";
+const APP_VERSION = "0.16.0";
 
 const DEFAULT_PROFILE_NAMES = [
   "Escritorio",
@@ -978,6 +979,13 @@ export default function App() {
       run: () => selectTopTab("diagnostico"),
     },
     {
+      id: "nav-audio",
+      label: "Ir a Audio y captura",
+      group: "Navegación",
+      keywords: "sonidos soundboard volumen microfono clip obs capture",
+      run: () => selectTopTab("audio"),
+    },
+    {
       id: "nav-settings",
       label: "Ir a Ajustes",
       group: "Navegación",
@@ -1380,6 +1388,12 @@ export default function App() {
                 onClick={() => selectTopTab("diagnostico")}
               >
                 Diagnóstico
+              </button>
+              <button
+                className={`topbar-link${tab === "audio" ? " on" : ""}`}
+                onClick={() => selectTopTab("audio")}
+              >
+                Audio
               </button>
               <button
                 className={`topbar-link${tab === "ajustes" ? " on" : ""}`}
@@ -2623,6 +2637,9 @@ export default function App() {
               onLockChange={setLockState}
             />
           )}
+
+          {/* Pestaña Audio y captura (Fase 2) */}
+          {tab === "audio" && <AudioPanel stopSignal={emergencySeq} />}
 
           {/* Pestaña Ajustes */}
           {tab === "ajustes" && (

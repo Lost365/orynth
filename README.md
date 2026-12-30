@@ -4,7 +4,7 @@
   <h3>Utilidad de código abierto para remapear teclados en Windows con interfaz 3D, detección automática de juegos y selector radial.</h3>
 
   <p>
-    <img src="https://img.shields.io/badge/versi%C3%B3n-0.15.0-7a3aea?style=flat-square" alt="Versión 0.15.0" />
+    <img src="https://img.shields.io/badge/versi%C3%B3n-0.16.0-7a3aea?style=flat-square" alt="Versión 0.16.0" />
     <img src="https://img.shields.io/badge/licencia-MIT%20(Open%20Source)-4ad08a?style=flat-square" alt="Licencia MIT" />
     <img src="https://img.shields.io/badge/plataforma-Windows%2010%2F11%20x64-1a1a22?style=flat-square" alt="Windows 10/11 x64" />
     <img src="https://img.shields.io/badge/Tauri-2-24C8DB?style=flat-square" alt="Tauri 2" />
@@ -28,6 +28,7 @@ La rama `main` está protegida en GitHub: ningún cambio se integra ni modifica 
 
 ## Características principales
 
+- **Audio y captura (`src/AudioPanel.jsx`):** panel de sonidos locales (no reproduce nada sin que tú pulses, con control de volumen, botón **Detener todo**, parada inmediata desde el atajo de emergencia y guía para micrófono virtual externo en Discord), acceso directo al mezclador de volumen de Windows, silencio de micrófono (Discord) y disparadores de capturas/clips nativos de Windows (`Win+Alt+G`, `Win+Alt+Impr Pant`, `Win+Alt+R`) y OBS (`Ctrl+Shift+F2/F3`).
 - **Diagnóstico local (`src/Diagnostics.jsx`):** probador de teclas y ghosting (muestra qué teclas se detectaron juntas sin afirmar límites de hardware), detector de teclas pegadas, detector de **posible rebote** en doble clic con umbral ajustable, intervalos orientativos de entrada (sin prometer latencia real) y avisos opcionales de `Bloq Mayús` / `Bloq Num` apagados por defecto. Suspende remapeos y suelta todo al entrar/salir sin reactivar si estaba pausado por emergencia.
 - **Actualizaciones firmadas desde GitHub Releases (`tauri-plugin-updater`):** verificación criptográfica *minisign* contra `latest.json` en GitHub Releases. Comprueba al iniciar y desde **Ajustes → Buscar actualizaciones**, y **siempre pregunta antes de descargar e instalar**. La clave privada y su contraseña se guardan exclusivamente fuera del repositorio.
 - **Buscador de comandos (`Ctrl + K`):** paleta rápida estilo Obsidian Glass dentro de la app para cambiar de perfil, abrir cualquier teclado/mouse, navegar entre secciones, activar/pausar remapeo, disparar parada de emergencia, lanzar el escáner y abrir la guía inicial.
@@ -168,7 +169,12 @@ Todos los perfiles usan exclusivamente teclas `F1–F12` como disparadores:
 
 Consulta el registro estructurado completo en [CHANGELOG.md](CHANGELOG.md).
 
-### v0.15.0 — `2026-12-30` *(Última)*
+### v0.16.0 — `2026-12-30` *(Última)*
+- **Fase 2 — Audio y captura (`src/AudioPanel.jsx`, `src-tauri/src/main.rs`, `src-tauri/src/hook.rs`, `src/App.jsx`):** nueva pestaña **Audio** (y acceso en `Ctrl + K`).
+- **Panel de sonidos local:** solo reproduce archivos cuando el usuario pulsa **Reproducir**, control de volumen, botón **■ Detener todo**, corte inmediato desde el atajo de emergencia (`stopSignal={emergencySeq}`), bloqueo de audios no confirmados (`!trusted`) y guía para micrófono virtual externo (VB-Cable) en Discord.
+- **Volumen y capturas nativas (`trigger_capture_action`):** abre el Mezclador de volumen de Windows (`sndvol.exe`), envía `Ctrl+Shift+M` para silenciar el micrófono en Discord y dispara clips/capturas de Xbox Game Bar (`Win+Alt+G`, `Win+Alt+Impr Pant`, `Win+Alt+R`) o atajos de OBS (`Ctrl+Shift+F2/F3`) sin inyectar en juegos.
+
+### v0.15.0 — `2026-12-30`
 - **Fase 1 — Diagnóstico (`src/Diagnostics.jsx`, `src-tauri/src/main.rs`, `src/App.jsx`):** nueva pestaña **Diagnóstico** (y acceso en `Ctrl + K`), estrictamente en memoria y sin registros en disco ni red.
 - **Suspensión segura (`set_diagnostic_mode`):** al entrar o enfocar **Diagnóstico** suelta todas las teclas/botones sintéticos (`emergency_stop` + `clear_held`) y suspende temporalmente el remapeo; al salir o perder foco solo lo restaura si fue Diagnóstico quien lo suspendió (nunca pisa una pausa de emergencia o manual).
 - **Herramientas:** probador de teclas y ghosting (lista exacta de teclas simultáneas), detector de teclas pegadas con umbral configurable, detector de **posible rebote** de doble clic con umbral ajustable, intervalos de entrada orientativos (con aviso explícito de que no mide latencia de hardware) y avisos opcionales `Bloq Mayús` / `Bloq Num` apagados por defecto.
@@ -287,8 +293,8 @@ Consulta el registro estructurado completo en [CHANGELOG.md](CHANGELOG.md).
 
 Los instaladores oficiales para Windows (`.exe` NSIS) se publican en la sección **Releases** de GitHub (no se almacenan binarios dentro del historial de Git):
 
-- Última versión: **[`Orynth_0.15.0_x64-setup.exe`](https://github.com/Lost365/orynth/releases/download/v0.15.0/Orynth_0.15.0_x64-setup.exe)** · ([Release `v0.15.0`](https://github.com/Lost365/orynth/releases/tag/v0.15.0))
-- Versiones anteriores: **[`v0.14.3`](https://github.com/Lost365/orynth/releases/tag/v0.14.3)** · **[`v0.14.2`](https://github.com/Lost365/orynth/releases/tag/v0.14.2)** · **[`v0.14.1`](https://github.com/Lost365/orynth/releases/tag/v0.14.1)** · **[`v0.14.0`](https://github.com/Lost365/orynth/releases/tag/v0.14.0)** · **[`v0.13.0`](https://github.com/Lost365/orynth/releases/tag/v0.13.0)** · **[`v0.12.0`](https://github.com/Lost365/orynth/releases/tag/v0.12.0)** · **[`v0.11.0`](https://github.com/Lost365/orynth/releases/tag/v0.11.0)** · **[`v0.10.0`](https://github.com/Lost365/orynth/releases/tag/v0.10.0)** · **[`v0.9.0`](https://github.com/Lost365/orynth/releases/tag/v0.9.0)** · **[`v0.8.0`](https://github.com/Lost365/orynth/releases/tag/v0.8.0)** · **[`v0.7.0`](https://github.com/Lost365/orynth/releases/tag/v0.7.0)** · **[`v0.6.0`](https://github.com/Lost365/orynth/releases/tag/v0.6.0)** · **[`v0.5.0`](https://github.com/Lost365/orynth/releases/tag/v0.5.0)** · **[`v0.3.1`](https://github.com/Lost365/orynth/releases/tag/v0.3.1)** · **[`v0.3.0`](https://github.com/Lost365/orynth/releases/tag/v0.3.0)** · **[`v0.2.0`](https://github.com/Lost365/orynth/releases/tag/v0.2.0)** · **[`v0.1.0` (fuente)](https://github.com/Lost365/orynth/releases/tag/v0.1.0)**
+- Última versión: **[`Orynth_0.16.0_x64-setup.exe`](https://github.com/Lost365/orynth/releases/download/v0.16.0/Orynth_0.16.0_x64-setup.exe)** · ([Release `v0.16.0`](https://github.com/Lost365/orynth/releases/tag/v0.16.0))
+- Versiones anteriores: **[`v0.15.0`](https://github.com/Lost365/orynth/releases/tag/v0.15.0)** · **[`v0.14.3`](https://github.com/Lost365/orynth/releases/tag/v0.14.3)** · **[`v0.14.2`](https://github.com/Lost365/orynth/releases/tag/v0.14.2)** · **[`v0.14.1`](https://github.com/Lost365/orynth/releases/tag/v0.14.1)** · **[`v0.14.0`](https://github.com/Lost365/orynth/releases/tag/v0.14.0)** · **[`v0.13.0`](https://github.com/Lost365/orynth/releases/tag/v0.13.0)** · **[`v0.12.0`](https://github.com/Lost365/orynth/releases/tag/v0.12.0)** · **[`v0.11.0`](https://github.com/Lost365/orynth/releases/tag/v0.11.0)** · **[`v0.10.0`](https://github.com/Lost365/orynth/releases/tag/v0.10.0)** · **[`v0.9.0`](https://github.com/Lost365/orynth/releases/tag/v0.9.0)** · **[`v0.8.0`](https://github.com/Lost365/orynth/releases/tag/v0.8.0)** · **[`v0.7.0`](https://github.com/Lost365/orynth/releases/tag/v0.7.0)** · **[`v0.6.0`](https://github.com/Lost365/orynth/releases/tag/v0.6.0)** · **[`v0.5.0`](https://github.com/Lost365/orynth/releases/tag/v0.5.0)** · **[`v0.3.1`](https://github.com/Lost365/orynth/releases/tag/v0.3.1)** · **[`v0.3.0`](https://github.com/Lost365/orynth/releases/tag/v0.3.0)** · **[`v0.2.0`](https://github.com/Lost365/orynth/releases/tag/v0.2.0)** · **[`v0.1.0` (fuente)](https://github.com/Lost365/orynth/releases/tag/v0.1.0)**
 
 > **Consejo:** activa *Iniciar con Windows* únicamente desde la versión instalada, no desde `tauri dev`.
 
