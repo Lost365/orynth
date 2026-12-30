@@ -655,6 +655,11 @@ fn set_enabled(app: AppHandle, enabled: bool) -> bool {
 /// Entra o sale del modo diagnóstico: siempre suelta todas las teclas/botones sintéticos
 /// y solo reactiva el remapeo si FUE Diagnóstico quien lo suspendió (nunca tras emergencia).
 #[tauri::command]
+fn set_focus_block_win(enabled: bool) {
+    hook::set_focus_block_win(enabled);
+}
+
+#[tauri::command]
 fn trigger_capture_action(action: String) -> Result<(), String> {
     match action.as_str() {
         "win_clip" => hook::trigger_combo(&[0x15b, 0x38, 0x22]),       // Win + Alt + G
@@ -1007,6 +1012,7 @@ fn main() {
             restore_pointer,
             set_enabled,
             set_diagnostic_mode,
+            set_focus_block_win,
             trigger_capture_action,
             scan::start_scan,
             scan::stop_scan

@@ -5,6 +5,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ---
 
+## [0.19.0] - 2026-12-30
+
+### Added
+- **Phase 5 — Session & focus mode** (`src-tauri/src/hook.rs`, `src-tauri/src/main.rs`, `src/App.jsx`): off-by-default **Modo concentración** toggle in **Ajustes** that blocks physical `Win` keys (`FOCUS_BLOCK_WIN`) and suppresses non-critical toasts; automatically reset on emergency stop (`Ctrl + Alt + Esc`). Includes a button to clear local session history.
+
+---
+
 ## [0.18.0] - 2026-12-30
 
 ### Added

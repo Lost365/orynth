@@ -24,6 +24,7 @@ const WM_ORYN_UNINSTALL: u32 = WM_APP + 11;
 static ENGINE: OnceLock<Arc<Mutex<Engine>>> = OnceLock::new();
 static HOOK_THREAD_ID: AtomicU32 = AtomicU32::new(0);
 static HOOK_INSTALLED: AtomicBool = AtomicBool::new(false);
+static FOCUS_BLOCK_WIN: AtomicBool = AtomicBool::new(false);
 static MACRO_GEN: AtomicU64 = AtomicU64::new(1);
 static TAPHOLD_SEQ: AtomicU64 = AtomicU64::new(1);
 static HELD_SCANCODES: OnceLock<Mutex<Vec<u16>>> = OnceLock::new();
@@ -372,6 +373,7 @@ pub fn emergency_stop() -> u32 {
             n
         })
         .unwrap_or(0);
+    FOCUS_BLOCK_WIN.store(false, Ordering::SeqCst);
 
     let scs: Vec<u16> = held_scancodes()
         .lock()
@@ -478,6 +480,10 @@ unsafe extern "system" fn kbd_proc(n: i32, w: WPARAM, l: LPARAM) -> LRESULT {
                 code |= 0x100;
             }
             let down = k.flags & LLKHF_UP == 0;
+            // Modo concentración: bloquear tecla Win física mientras esté activo
+            if FOCUS_BLOCK_WIN.load(Ordering::SeqCst) && (code == 0x15b || code == 0x15c) {
+                return 1;
+            }
             let trigger = trigger_for_key(code);
 
             // Si hay un TapHold pendiente y el usuario pulsa otra tecla, resolver el tap primero
@@ -659,4 +665,9 @@ pub fn trigger_macro(steps: Vec<Step>) {
 pub fn trigger_combo(codes: &[u16]) {
     send_scancodes(codes, true);
     send_scancodes(codes, false);
+}
+
+/// Activa o desactiva el bloqueo de la tecla Win (Modo concentración).
+pub fn set_focus_block_win(enabled: bool) {
+    FOCUS_BLOCK_WIN.store(enabled, Ordering::SeqCst);
 }

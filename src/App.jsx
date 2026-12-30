@@ -29,7 +29,7 @@ import {
   mouseButtonLabel,
 } from "./actions.js";
 
-const APP_VERSION = "0.18.0";
+const APP_VERSION = "0.19.0";
 
 const DEFAULT_PROFILE_NAMES = [
   "Escritorio",
@@ -252,6 +252,14 @@ export default function App() {
   const [tab, setTab] = useState("dispositivos"); // "dispositivos" | "juegos" | "perfiles" | "diagnostico" | "ajustes"
   const [lockNoticesEnabled, setLockNoticesEnabled] = useState(false);
   const [lockState, setLockState] = useState({ caps: false, num: false });
+  const [focusMode, setFocusMode] = useState(false);
+  const [sessionTimes, setSessionTimes] = useState(() => {
+    try {
+      return JSON.parse(localStorage.getItem("orynth.sessionTimes") || "{}");
+    } catch {
+      return {};
+    }
+  });
   const [editingDevice, setEditingDevice] = useState(null);
   const [dialog, setDialog] = useState(null); // delete | restore | duplicate | rename
   const [dupName, setDupName] = useState("");
@@ -329,6 +337,7 @@ export default function App() {
   const standardLayout = useMemo(() => buildPresetLayout(), []);
 
   const showToast = (title, subtitle = "") => {
+    if (focusMode && title !== "Remapeo pausado") return;
     clearTimeout(toastTimerRef.current);
     setToast({ id: Date.now(), title, subtitle });
     toastTimerRef.current = setTimeout(() => setToast(null), 2600);
@@ -445,6 +454,7 @@ export default function App() {
     );
     const offEmergencyStop = listen("emergency-stop", (e) => {
       setEmergencySeq((n) => n + 1);
+      setFocusMode(false);
       const { reason, released_count } = e.payload || {};
       const origin =
         reason === "bandeja"
@@ -2688,6 +2698,42 @@ export default function App() {
               </header>
 
               <div className="settings-grid">
+                <div className="settings-card">
+                  <h2 className="section-title">Sesión y concentración</h2>
+                  <label className="toggle-row">
+                    <input
+                      type="checkbox"
+                      checked={focusMode}
+                      onChange={(e) => {
+                        const on = e.target.checked;
+                        setFocusMode(on);
+                        invoke("set_focus_block_win", { enabled: on }).catch(() => {});
+                      }}
+                    />
+                    <span>Modo concentración (bloquear tecla Win y reducir avisos)</span>
+                  </label>
+                  <p className="device-status">
+                    Apagado por defecto. Se desactiva automáticamente con el atajo de
+                    emergencia (<code>Ctrl + Alt + Esc</code>).
+                  </p>
+                  <div className="btn-row">
+                    <button
+                      type="button"
+                      className="btn-compact"
+                      onClick={() => {
+                        setSessionTimes({});
+                        try {
+                          localStorage.removeItem("orynth.sessionTimes");
+                        } catch {
+                          // ignore
+                        }
+                      }}
+                    >
+                      Borrar historial local ({Object.keys(sessionTimes).length})
+                    </button>
+                  </div>
+                </div>
+
                 <div className="settings-card">
                   <h2 className="section-title">Actualizaciones firmadas</h2>
                   <p className="device-status">
