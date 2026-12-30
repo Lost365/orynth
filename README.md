@@ -1,38 +1,135 @@
 <div align="center">
   <img src="brand/wordmark.png" alt="Orynth Utility" width="380" />
 
-  <h3>Utilidad de escritorio para remapear teclados en Windows con interfaz 3D, detección automática de juegos y selector radial.</h3>
+  <h3>Utilidad de código abierto para remapear teclados en Windows con interfaz 3D, detección automática de juegos y selector radial.</h3>
 
   <p>
     <img src="https://img.shields.io/badge/versi%C3%B3n-0.3.1-7a3aea?style=flat-square" alt="Versión 0.3.1" />
+    <img src="https://img.shields.io/badge/licencia-MIT%20(Open%20Source)-4ad08a?style=flat-square" alt="Licencia MIT" />
     <img src="https://img.shields.io/badge/plataforma-Windows%2010%2F11%20x64-1a1a22?style=flat-square" alt="Windows 10/11 x64" />
     <img src="https://img.shields.io/badge/Tauri-2-24C8DB?style=flat-square" alt="Tauri 2" />
     <img src="https://img.shields.io/badge/Rust-2021-orange?style=flat-square" alt="Rust" />
     <img src="https://img.shields.io/badge/Three.js-0.170-black?style=flat-square" alt="Three.js" />
     <img src="https://img.shields.io/badge/React-18-61DAFB?style=flat-square" alt="React 18" />
+    <a href="https://github.com/Lost365/orynth/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Lost365/orynth/ci.yml?branch=main&style=flat-square&label=CI" alt="CI" /></a>
   </p>
 </div>
 
 ---
 
+## Código abierto (Open Source)
+
+**Orynth es software de código abierto bajo la [Licencia MIT](LICENSE).**  
+Cualquier persona puede inspeccionar el código, auditar el comportamiento del hook de teclado y del servidor QR, compilarlo desde fuente, crear *forks* y proponer mejoras mediante *Issues* o *Pull Requests*.
+
+La rama `main` está protegida en GitHub: ningún cambio se integra ni modifica el repositorio oficial sin revisión y aprobación del propietario (`Lost365`).
+
+---
+
 ## Características principales
 
-- **Teclado interactivo 3D (Three.js)** con keycaps redondeados y biselados, sombras suaves, inclinación sutil con el ratón, elevación en *hover* y hundimiento tanto al hacer clic como al pulsar la tecla física. Renderiza bajo demanda y se pausa cuando la ventana está oculta. Incluye *fallback* 2D automático si WebGL no está disponible.
-- **Estética Obsidian Glass:** negro profundo (`#0a0a0a`), acento único `#7a3aea`, tipografías **Figtree** y **Barlow Semi Condensed** empaquetadas localmente, efecto glass sutil en la app y cristal ahumado completo en el selector circular.
+- **Teclado interactivo 3D (Three.js):** keycaps redondeados y biselados (`ExtrudeGeometry`), sombras suaves (`PCFSoftShadowMap`), iluminación de estudio con `ACESFilmicToneMapping`, inclinación amortiguada con el ratón, elevación en *hover* y hundimiento tanto al hacer clic como al pulsar la tecla física (solo con ventana enfocada y fuera de campos editables). Renderiza bajo demanda y se pausa cuando la ventana está oculta. Incluye *fallback* 2D automático si WebGL no está disponible.
+- **Estética Obsidian Glass:** negro profundo (`#08080b` / `#0a0a0a`), acento único `#7a3aea`, tipografías **Figtree** y **Barlow Semi Condensed** empaquetadas localmente con `@fontsource`, efecto glass sutil en la app y cristal ahumado completo en el selector circular.
 - **9 perfiles listos para usar** (solo remapean `F1–F12`, sin alterar letras, números ni modificadores): `Escritorio`, `Juego genérico`, `Photoshop`, `OBS`, `Streamlabs`, `Discord`, `Overwolf`, `Multimedia` y `Navegador`.
 - **Gestión completa de perfiles:** crear, editar, duplicar, eliminar (siempre conservando al menos uno), restaurar perfiles por defecto a sus teclas originales y recuperar predeterminados borrados. Los perfiles modificados nunca se sobrescriben al actualizar.
-- **Iconos reales del sistema:** extracción nativa desde los `.exe` instalados en tu PC (`ExtractIconExW` / `SHGetFileInfoW`) con codificador PNG propio en Rust. Si una app no está instalada, se muestra el icono propio de Orynth.
+- **Iconos reales del sistema:** extracción nativa desde los `.exe` instalados en tu PC (`ExtractIconExW` / `SHGetFileInfoW`) con codificador PNG RGBA propio en Rust (sin crates externos). Si una app no está instalada, se muestra el icono propio de Orynth.
 - **Detección automática de juegos en 8 launchers:** Steam (excluyendo utilidades como Wallpaper Engine, SteamVR o redistribuibles), Epic, Riot, EA, Ubisoft, Battle.net, GOG y Xbox.
-  - Coincidencia por **carpeta de instalación** (no adivina el `.exe` principal).
+  - Coincidencia por **carpeta de instalación** (`exe_matches_install_dir`).
   - Los navegadores y demás aplicaciones no cambian tu perfil.
-  - Si cambias de perfil manualmente dentro de un juego, se respeta hasta que cambies de juego.
+  - Si cambias de perfil manualmente dentro de un juego, se respeta hasta que cambies de juego (`AutoSwitchState`).
   - Aviso único *«¿Es un juego?»* para programas desconocidos a pantalla completa, recordando la respuesta.
   - Opción de respaldo **«Añadir desde abiertos»**.
 - **Pausa real por juego (anticheat):** interruptor **Pausar Orynth** por cada `.exe` que desinstala físicamente el hook (`UnhookWindowsHookEx`) mientras ese juego esté en primer plano y lo reinstala al salir.
-- **Selector circular de perfiles (estilo GTA V):** ventana flotante con efecto glass centrada en el monitor activo, activada con `RegisterHotKey` (`Ctrl + Alt + Espacio`, editable) incluso cuando el hook está desinstalado. No roba el foco, se elige moviendo el ratón, se confirma al soltar y se cancela con `Esc`.
-- **Catálogo de acciones por categorías:** Multimedia nativo de Windows, Navegador, Photoshop, Discord, Overwolf, OBS Studio y Streamlabs Desktop, con atajos editables y guías de configuración integradas.
-- **Escáner de teclado por QR y foto:** servidor LAN temporal con token de un solo uso (expira en 5 min), detección con **OpenCV.js en Web Worker local** (sin internet, tope de 1280 px respetando orientación EXIF, límite de 20 s, botón **Cancelar** y editor manual).
+- **Selector circular de perfiles (estilo GTA V):** ventana flotante con efecto glass centrada en el monitor activo, activada con `RegisterHotKey` (`Ctrl + Alt + Espacio`, editable) incluso cuando el hook está desinstalado. No roba el foco (`SW_SHOWNOACTIVATE`), se elige moviendo el ratón, se confirma al soltar y se cancela con `Esc`.
+- **Catálogo de acciones por categorías:** Multimedia nativo de Windows, Navegador, Photoshop, Discord, Overwolf, OBS Studio y Streamlabs Desktop, con atajos editables y guías integradas.
+- **Escáner de teclado por QR y foto:** servidor LAN temporal con token aleatorio de un solo uso (expira en 5 min), detección con **OpenCV.js en Web Worker clásico local** (sin internet, tope de `1280 px` respetando orientación EXIF, límite de `20 s`, botón **Cancelar** y editor manual).
 - **Macros, bandeja del sistema y autoinicio:** macros en hilo separado para no bloquear el hook, menú en bandeja para alternar remapeo/perfiles y arranque oculto con Windows (`--hidden`).
+
+---
+
+## Arquitectura técnica
+
+### Flujo interno de entrada (`WH_KEYBOARD_LL` + `engine.rs`)
+
+```text
+Tecla física
+   │
+   ▼
+WH_KEYBOARD_LL (src-tauri/src/hook.rs)
+   ├─ Ignora eventos propios: dwExtraInfo == 0x4F52594E ("ORYN")
+   ├─ Ignora Ctrl falso de AltGr: scanCode > 0xFF
+   ├─ Normaliza extendidas: flags & LLKHF_EXTENDED && code != 0x36 -> code |= 0x100
+   ▼
+Engine::resolve(code, down) (src-tauri/src/engine.rs — sin dependencias Win32)
+   ├─ Soltar (!down): libera la acción exacta registrada en `held` al presionar
+   │                  (aunque el perfil haya cambiado mientras se mantenía pulsada)
+   ├─ Autorrepetición: si ya existe en `held`, devuelve repeat = true
+   ├─ Si !enabled || paused_for_game: devuelve None (pasa tecla original)
+   └─ Si hay remapeo: inserta en `held` y devuelve Some((Action, false))
+   ▼
+Despacho de salida
+   ├─ Action::Key / Combo -> SendInput (KEYEVENTF_SCANCODE, suelta en orden inverso)
+   ├─ Action::Media       -> SendInput (VK_VOLUME_* / VK_MEDIA_* + KEYEVENTF_EXTENDEDKEY)
+   ├─ Action::Fkey        -> SendInput (VK_F13..=VK_F24)
+   ├─ Action::Macro       -> thread::spawn (nunca bloquea el callback del hook)
+   └─ Action::Disabled    -> retorna 1 (bloquea la tecla original)
+```
+
+### Esquema de datos (`profiles.json`)
+
+Persistido en `%APPDATA%\com.orynth.utility\profiles.json` con `#[serde(default)]` en todos los campos nuevos para mantener retrocompatibilidad total entre versiones:
+
+```json
+{
+  "active": "Juego genérico",
+  "profiles": {
+    "Juego genérico": {
+      "59": { "type": "media", "key": "volume_mute" },
+      "60": { "type": "media", "key": "volume_down" },
+      "61": { "type": "media", "key": "volume_up" },
+      "63": { "type": "combo", "codes": [29, 42, 50] }
+    }
+  },
+  "profile_meta": {
+    "Juego genérico": { "exes": ["cs2.exe"], "preset_id": "juego" }
+  },
+  "settings": {
+    "auto_switch": true,
+    "animations_enabled": true,
+    "custom_game_exes": [],
+    "ignored_game_exes": [],
+    "paused_game_exes": ["valorant.exe"],
+    "radial_hotkey": [29, 56, 57]
+  },
+  "defaults_initialized": true
+}
+```
+
+Tipos de `Action` soportados (`#[serde(tag = "type", rename_all = "lowercase")]`):
+- `key`: `{ "type": "key", "code": <scan_code_u16> }`
+- `combo`: `{ "type": "combo", "codes": [<scan_code_u16>, ...] }`
+- `disabled`: `{ "type": "disabled" }`
+- `macro`: `{ "type": "macro", "steps": [{ "codes": [...], "delay": <ms_u64> }] }`
+- `media`: `{ "type": "media", "key": "volume_up" | "volume_down" | "volume_mute" | "play_pause" | "prev_track" | "next_track" }`
+- `fkey`: `{ "type": "fkey", "n": 13..24 }` *(mantenido por retrocompatibilidad)*
+
+### Pipeline de iconos nativos (`src-tauri/src/icons.rs`)
+1. `ExtractIconExW(path, 0, &mut large, null, 1)` con *fallback* a `SHGetFileInfoW(..., SHGFI_ICON | SHGFI_LARGEICON)`.
+2. `GetIconInfo` + `GetObjectW` + `GetDIBits` (`BI_RGB`, 32 bpp top-down); convierte `BGRA → RGBA` respetando canal alfa o aplicando la máscara `hbmMask` si el bitmap no trae alfa.
+3. Codificación PNG RGBA desde cero (firma PNG + `IHDR` + `IDAT` zlib *stored* con Adler-32 + `IEND` + CRC-32) y Base64 sin dependencias externas.
+4. Caché en memoria (`OnceLock<Mutex<HashMap<String, Option<String>>>>`) para evitar re-extracciones.
+
+### Detección de juegos y pausa por anticheat (`src-tauri/src/games.rs`)
+- **Steam:** Registro `HKLM\SOFTWARE\WOW6432Node\Valve\Steam` (`InstallPath`, *fallback* `SOFTWARE\Valve\Steam` y `HKCU\Software\Valve\Steam`) → `steamapps\libraryfolders.vdf` → `appmanifest_*.acf`. Excluye IDs y nombres de utilidades (`228980`, `250820`, `431960` Wallpaper Engine, `629520`, `993090`, Proton, runtimes, OBS Steam, Blender, servidores dedicados).
+- **Epic Games:** JSON `.item` en `C:\ProgramData\Epic\EpicGamesLauncher\Data\Manifests` (`AppName`, `DisplayName`, `InstallLocation`, `LaunchExecutable`).
+- **Riot Games:** `C:\ProgramData\Riot Games\Metadata\*\*.product_settings.yaml` (`product_install_full_path`).
+- **EA Games:** `HKLM\SOFTWARE\WOW6432Node\EA Games` y `HKLM\SOFTWARE\EA Games` (`Install Dir`, `DisplayName`).
+- **Ubisoft Connect:** `HKLM\SOFTWARE\WOW6432Node\Ubisoft\Launcher\Installs\*` (`InstallDir`).
+- **Battle.net:** claves `Uninstall` en Registro filtradas por `Publisher` (`Blizzard` / `Activision`).
+- **GOG:** `HKLM\SOFTWARE\WOW6432Node\GOG.com\Games\*` (`path`, `gameName`, `exe`).
+- **Xbox:** exploración de `<drive>:\XboxGames\*\Content` en unidades `C:`–`G:`.
+- **Monitor de primer plano:** hilo dedicado con sondeo cada `450 ms` usando `GetForegroundWindow`, `GetWindowThreadProcessId`, `OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION)`, `QueryFullProcessImageNameW` y comparación `GetWindowRect` vs `MONITORINFO.rcMonitor` (tolerancia `4 px`) para detectar pantalla completa.
+- **Suspensión física del hook:** el hilo de `hook.rs` recibe mensajes `WM_ORYN_UNINSTALL` / `WM_ORYN_INSTALL` mediante `PostThreadMessageW` para invocar `UnhookWindowsHookEx` o `SetWindowsHookExW` en el propio hilo dueño de la cola de mensajes.
 
 ---
 
@@ -44,7 +141,7 @@ Todos los perfiles usan exclusivamente teclas `F1–F12` como disparadores:
 | :--- | :--- | :--- |
 | **Escritorio** | Sin cambios | Perfil base limpio |
 | **Juego genérico** | `F1` Silenciar · `F2` Vol- · `F3` Vol+ · `F4` Play/Pausa · `F5` `Ctrl+Shift+M` · `F6` `Ctrl+Tab` | Control multimedia + silencio Discord + overlay Overwolf |
-| **Multimedia** | `F1` Silenciar · `F2` Vol- · `F3` Vol+ · `F4` Anterior · `F5` Play/Pausa · `F6` Siguiente | Virtual Keys multimedia nativas de Windows |
+| **Multimedia** | `F1` Silenciar · `F2` Vol- · `F3` Vol+ · `F4` Anterior · `F5` Play/Pausa · `F6` Siguiente | Virtual Keys multimedia nativas (`0xAD–0xB3`) |
 | **Navegador** | `F1` `Ctrl+T` · `F2` `Ctrl+W` · `F3` `Ctrl+Shift+T` · `F4` `Ctrl+N` | Atajos oficiales de Chrome, Edge y Firefox |
 | **Photoshop** | `F1` `B` · `F2` `V` · `F3` `H` · `F4` `Z` · `F5` `Ctrl+Z` · `F6` `Ctrl+Shift+Z` · `F7` `Ctrl+0` · `F8` `Ctrl+1` · `F9` `Ctrl+J` · `F10` `Ctrl+G` · `F11` `Ctrl+Shift+E` · `F12` `Ctrl+Shift+N` | Atajos oficiales de Adobe Photoshop (Windows) |
 | **Discord** | `F1` `Ctrl+Shift+M` · `F2` `Ctrl+Shift+D` · `F3` ``Shift+` `` · `F4` `Ctrl+Shift+F4` · `F5` `Ctrl+Shift+F5` | Pueden requerir foco si no se registran como *Keybinds* globales en Discord |
@@ -53,16 +150,41 @@ Todos los perfiles usan exclusivamente teclas `F1–F12` como disparadores:
 
 ---
 
-## Historial de versiones
+## Detalle técnico por versión
 
-Consulta el detalle técnico completo en [CHANGELOG.md](CHANGELOG.md).
+Consulta el registro estructurado completo en [CHANGELOG.md](CHANGELOG.md).
 
-| Versión | Fecha | Resumen de cambios |
-| :--- | :--- | :--- |
-| **v0.3.1** | 2026-12-29 | Reemplaza `F13–F24` por `Ctrl+Shift+F1..F8`, rueda GTA V centrada en el monitor activo con efecto glass completo y efecto glass sutil en toda la app. |
-| **v0.3.0** | 2026-12-29 | 9 perfiles listos para usar, teclas multimedia nativas, catálogo por categorías, iconos reales desde `.exe`, detección de 8 launchers, pausa real del hook por juego, rueda de perfiles con `RegisterHotKey` y animaciones visibles con interruptor propio. |
-| **v0.2.0** | 2026-12-28 | Duplicar/eliminar/restaurar perfiles, asociaciones `.exe`, lista de pausa por juego y corrección completa del escáner QR (OpenCV local en Web Worker sin bucle `.then`, 1280 px, límite 20 s, botón Cancelar y editor manual). |
-| **v0.1.0** | 2026-12-28 | Versión base con Tauri 2 + Rust + React, teclado 3D en Three.js, splash animado con `window-shown`, wordmark transparente, icono de bandeja, motor `engine.rs`, hook `WH_KEYBOARD_LL` y escáner QR inicial. |
+### v0.3.1 — `2026-12-29` *(Última)*
+- **Sustitución de `F13–F24` por combinaciones estándar:** `default_preset_map()` en `src-tauri/src/engine.rs`, `ACTION_CATEGORIES` / `APP_SHORTCUT_GUIDES` en `src/actions.js` y la UI de `src/App.jsx` migran OBS, Streamlabs y Streaming (`F1–F8` → `Ctrl+Shift+F1..F8`), Discord (`F4`–`F5`) y Overwolf (`F2`–`F3`) a teclas presentes en teclados estándar. `Action::Fkey` (`VK_F13..VK_F24`) permanece implementado para compatibilidad con perfiles ya guardados.
+- **Centrado por monitor de la rueda radial:** `src-tauri/src/radial.rs` introduce `active_monitor_center()` (`MonitorFromPoint` + `GetMonitorInfoW`) para posicionar la ventana `480×480` exactamente en el centro de la pantalla donde está el cursor, independientemente de configuraciones multimonitor.
+- **Transparencia absoluta y cristal ahumado:** `index.html` y `src/main.jsx` aplican la clase `is-radial` y `background: transparent` antes del primer render cuando `?view=radial`, eliminando esquinas oscuras en WebView2. `src/RadialOverlay.jsx` reemplaza el fondo plano por un disco circular `.radial-glass-disc` (`backdrop-filter: blur(22px) saturate(150%)`) con gradientes SVG translúcidos (`radialPurpleGlass`, `radialDarkGlass`, `radialInnerGlow`).
+- **Obsidian Glass sutil en la ventana principal:** `src/styles.css` añade `backdrop-filter: blur(12px–22px)` moderado sobre paneles, tarjetas, modales y toasts con un fondo `#08080b` y halos radiales morados de baja opacidad (`0.06–0.10`), preservando contraste y legibilidad.
+
+### v0.3.0 — `2026-12-29`
+- **Modelo de datos ampliado (`engine.rs`):** `Store` incorpora `profile_meta` (`exes`, `preset_id`), `settings` (`auto_switch`, `animations_enabled`, `custom_game_exes`, `ignored_game_exes`, `paused_game_exes`, `radial_hotkey`) y `defaults_initialized`. `ensure_defaults()` inserta los 9 perfiles preconfigurados sin sobrescribir perfiles existentes o editados.
+- **Nuevos tipos de acción y `SendInput` por Virtual Key:** `Action::Media` (`VK_VOLUME_MUTE=0xAD`, `VK_VOLUME_DOWN=0xAE`, `VK_VOLUME_UP=0xAF`, `VK_MEDIA_NEXT_TRACK=0xB0`, `VK_MEDIA_PREV_TRACK=0xB1`, `VK_MEDIA_PLAY_PAUSE=0xB3` con `KEYEVENTF_EXTENDEDKEY`) y `Action::Fkey` (`VK_F13=0x7C..VK_F24=0x87`).
+- **Control físico del hook (`hook.rs`):** cola de mensajes explícita con `PeekMessageW(..., PM_NOREMOVE)`, almacenamiento del Thread ID en `AtomicU32`, mensajes `WM_ORYN_UNINSTALL` (`WM_APP + 11`) y `WM_ORYN_INSTALL` (`WM_APP + 10`) para desinstalar/reinstalar `WH_KEYBOARD_LL` al entrar/salir de juegos marcados en `paused_game_exes`.
+- **Subsistema de iconos (`icons.rs`):** extracción Win32 nativa + codificador PNG RGBA propio (zlib *stored*, CRC-32, Adler-32, Base64) y resolución automática de rutas de instalación para Photoshop, OBS, Streamlabs, Discord, Overwolf y navegadores (`chrome.exe`, `brave.exe`, `msedge.exe`, `firefox.exe`).
+- **Subsistema de juegos (`games.rs`):** parsers VDF/ACF (Steam), JSON `.item` (Epic), YAML (Riot), subllaves de Registro (EA, Ubisoft, Battle.net, GOG) y directorios `XboxGames` (Xbox); matching estrictamente por prefijo de ruta (`exe_matches_install_dir`); `EnumWindows` para listar ventanas visibles; y `AutoSwitchState` con `manual_override` para no pisar cambios manuales durante la misma sesión de juego.
+- **Ventana radial independiente (`radial.rs` + `RadialOverlay.jsx`):** segunda ventana Tauri (`transparent: true`, `decorations: false`, `alwaysOnTop: true`, `skipTaskbar: true`, `focus: false`) enrutada vía `index.html?view=radial` (sin modificar `vite.config.js`). Registrada con `RegisterHotKey(..., MOD_NOREPEAT, vk)` en un hilo separado, emitida al frontend mediante `radial-open`, `radial-cursor`, `radial-confirm` y `radial-cancel`, con seguimiento por `GetCursorPos` y `GetAsyncKeyState` cada `20 ms`.
+- **Animaciones visibles + control de energía:** entrada escalonada (`stagger-1/2/3`), ensamblado escalonado tecla por tecla en `Keyboard3D.jsx` con *easing* `easeOutCubic` (`260 ms` + retardo diagonal `(nx*0.65 + ny*0.35)*280 ms`), toast animado (`toastPop`), interruptor **Animaciones** independiente de Windows y suspensión de `requestAnimationFrame` en `visibilitychange === "hidden"`.
+- **Correcciones incluidas:** importación faltante de `HICON` en `icons.rs` y corrección del parser VDF para líneas indentadas en `games.rs`.
+- **Pruebas:** `cargo test` ampliado a 10 pruebas unitarias (`engine`, `games`, `icons`).
+
+### v0.2.0 — `2026-12-28`
+- **Gestión de perfiles y comandos IPC (`engine.rs` + `main.rs`):** `duplicate_profile`, `delete_profile` (protección contra borrar el último perfil), `restore_default_profile` (conservando `exes` asociados), `restore_missing_defaults`, `set_profile_exes` y `set_game_paused` (pausa desacoplada del perfil y almacenada por `.exe`).
+- **Normalización de ejecutables:** `normalize_exe()` convierte rutas completas, comillas y mayúsculas a basename en minúsculas terminado en `.exe`.
+- **UI de confirmación propia (`App.jsx` + `styles.css`):** modales para eliminar, restaurar y duplicar perfiles sin diálogos nativos del navegador (`window.confirm`).
+- **Reescritura del escáner QR/OpenCV (`public/detect.worker.js`, `public/opencv.js`, `src/detect.js`, `src/Scanner.jsx`):**
+  - **Causa raíz corregida:** `@techstark/opencv-js` expone `Module["then"]` (thenable). El helper `_B` de Vite al compilar `await import("@techstark/opencv-js")` copiaba `.then` al namespace del módulo, disparando un bucle infinito de resolución de promesas que congelaba la UI en *«Detectando teclas…»*.
+  - **Solución:** copia local de `opencv.js` (`10.37 MB`, cero red) cargada en un **Web Worker clásico** mediante `importScripts(new URL("opencv.js", self.location.href).href)`. El worker elimina `.then` de `self.cv` y `self.Module` y se engancha directamente a `self.cv.onRuntimeInitialized` (porque el `var Module = {}` del UMD sombrea `self.Module`).
+  - **Procesamiento seguro:** reducción a máximo `1280 px` en el lado mayor usando `createImageBitmap(blob, { imageOrientation: "from-image" })`, transferencia de buffer `ImageData` (`Transferable`), tope `MAX_CONTOURS = 25000`, `try/finally` por cada `m.delete()`, guarda cuando `found.length === 0`, timeout global de `20 s` (incluyendo carga de OpenCV), cancelación real mediante `worker.terminate()` y apertura automática del editor manual con `boxes: []` ante error, timeout o cero detecciones.
+
+### v0.1.0 — `2026-12-28`
+- **Núcleo Tauri 2 + Rust + React + Vite:** motor puro `engine.rs` (sin Win32), hook `WH_KEYBOARD_LL` + `SendInput`, detección Raw Input de teclados USB (`VID:PID` en `devices.rs`), servidor LAN temporal de un solo uso con QR (`scan.rs` + `phone.html`), bandeja del sistema (`TrayIconBuilder`) y autoinicio (`tauri-plugin-autostart` con `--hidden`).
+- **Rediseño 3D principal (`src/Keyboard3D.jsx`):** construcción de geometrías biseladas (`ExtrudeGeometry` + `RoundedShape`), chasis/placa/aro, `CanvasTexture` en **Figtree** actualizado tras `document.fonts.ready`, raycasting para hover/clic/selección, hundimiento con teclas físicas (`keydown`/`keyup` respetando `isEditableElement` y `document.hasFocus()`), separación entre construcción de escena (`[layout]`) y actualización de estados (`[sel, mapped]`), render bajo demanda y `ResizeObserver`.
+- **Splash sin destello (`src/Splash.jsx` + `main.rs`):** fondo `#0a0a0a` inline en `index.html` y `backgroundColor` en `tauri.conf.json`, evento `window-shown` emitido desde `show()` para reproducir `splash.gif` (`640×360`, 20 frames, `2000 ms`) en la primera apertura tras iniciar con `--hidden`, congelación del último frame en `<canvas>` y fundido de `450 ms`.
+- **Identidad de marca:** tipografías `@fontsource/figtree` y `@fontsource/barlow-semi-condensed`, wordmark RGBA transparente generado sin `mix-blend-mode`, y nuevo icono de bandeja `256×256` (silueta de keycap rellena `#7a3aea` con `"O"` blanca gruesa).
 
 ---
 
@@ -70,8 +192,8 @@ Consulta el detalle técnico completo en [CHANGELOG.md](CHANGELOG.md).
 
 Los instaladores oficiales para Windows (`.exe` NSIS) se publican en la sección **Releases** de GitHub (no se almacenan binarios dentro del historial de Git):
 
-- Última versión: **`Orynth_0.3.1_x64-setup.exe`**
-- Versiones anteriores disponibles en Releases: `v0.3.0`, `v0.2.0`
+- Última versión: **[`Orynth_0.3.1_x64-setup.exe`](https://github.com/Lost365/orynth/releases/tag/v0.3.1)**
+- Versiones anteriores: **[`v0.3.0`](https://github.com/Lost365/orynth/releases/tag/v0.3.0)** · **[`v0.2.0`](https://github.com/Lost365/orynth/releases/tag/v0.2.0)** · **[`v0.1.0` (fuente)](https://github.com/Lost365/orynth/releases/tag/v0.1.0)**
 
 > **Consejo:** activa *Iniciar con Windows* únicamente desde la versión instalada, no desde `tauri dev`.
 
@@ -154,7 +276,8 @@ orynth/
 
 ---
 
-## Seguridad y contribuciones
+## Seguridad, contribuciones y licencia
 
-- Lee [SECURITY.md](SECURITY.md) para detalles sobre cómo reportar vulnerabilidades y el funcionamiento del hook y el servidor QR.
-- Lee [CONTRIBUTING.md](CONTRIBUTING.md) para proponer mejoras mediante *Issues* o *Pull Requests*. Ningún cambio se publica en `main` sin aprobación del propietario.
+- **Licencia:** publicado bajo la **[Licencia MIT](LICENSE)** (código abierto).
+- **Seguridad:** lee [SECURITY.md](SECURITY.md) para detalles sobre cómo reportar vulnerabilidades y el funcionamiento del hook y el servidor QR.
+- **Contribuciones:** lee [CONTRIBUTING.md](CONTRIBUTING.md) para proponer mejoras mediante *Issues* o *Pull Requests*. La rama `main` solo acepta cambios revisados y aprobados por el propietario.
