@@ -4,7 +4,7 @@
   <h3>Utilidad de código abierto para remapear teclados en Windows con interfaz 3D, detección automática de juegos y selector radial.</h3>
 
   <p>
-    <img src="https://img.shields.io/badge/versi%C3%B3n-0.13.0-7a3aea?style=flat-square" alt="Versión 0.13.0" />
+    <img src="https://img.shields.io/badge/versi%C3%B3n-0.14.0-7a3aea?style=flat-square" alt="Versión 0.14.0" />
     <img src="https://img.shields.io/badge/licencia-MIT%20(Open%20Source)-4ad08a?style=flat-square" alt="Licencia MIT" />
     <img src="https://img.shields.io/badge/plataforma-Windows%2010%2F11%20x64-1a1a22?style=flat-square" alt="Windows 10/11 x64" />
     <img src="https://img.shields.io/badge/Tauri-2-24C8DB?style=flat-square" alt="Tauri 2" />
@@ -28,6 +28,7 @@ La rama `main` está protegida en GitHub: ningún cambio se integra ni modifica 
 
 ## Características principales
 
+- **Actualizaciones firmadas desde GitHub Releases (`tauri-plugin-updater`):** verificación criptográfica *minisign* contra `latest.json` en GitHub Releases. Comprueba al iniciar y desde **Ajustes → Buscar actualizaciones**, y **siempre pregunta antes de descargar e instalar**. La clave privada y su contraseña se guardan exclusivamente fuera del repositorio.
 - **Buscador de comandos (`Ctrl + K`):** paleta rápida estilo Obsidian Glass dentro de la app para cambiar de perfil, abrir cualquier teclado/mouse, navegar entre secciones, activar/pausar remapeo, disparar parada de emergencia, lanzar el escáner y abrir la guía inicial.
 - **Rueda de acciones independiente (`Ctrl + Alt + A`):** segundo selector circular con efecto glass y sin robar foco (`SW_SHOWNOACTIVATE`) para **multimedia, programas y macros**, separado de la rueda de perfiles. Los programas incluidos en perfiles importados llegan **sin confirmar (`trusted = false`)** y no se ejecutan hasta que el usuario los revise y apruebe; el atajo de emergencia cierra inmediatamente cualquiera de las dos ruedas.
 - **Toque corto y pulsación larga (`Action::TapHold`):** asigna dos acciones distintas a una misma tecla o botón del mouse con tiempo umbral ajustable (`80–1000 ms` en UI, `50–5000 ms` en motor). Solo aplica a teclas configuradas; si pulsas otra tecla mientras espera, resuelve el toque corto primero en el flujo del hook para **no perder ni desordenar letras**, y el atajo de emergencia cancela cualquier espera pendiente.
@@ -166,7 +167,11 @@ Todos los perfiles usan exclusivamente teclas `F1–F12` como disparadores:
 
 Consulta el registro estructurado completo en [CHANGELOG.md](CHANGELOG.md).
 
-### v0.13.0 — `2026-12-30` *(Última)*
+### v0.14.0 — `2026-12-30` *(Última)*
+- **Actualizaciones firmadas (`tauri-plugin-updater`, `@tauri-apps/plugin-updater`, `src-tauri/tauri.conf.json`, `src/App.jsx`):** verificación de firma pública *minisign* contra `https://github.com/Lost365/orynth/releases/latest/download/latest.json`, `createUpdaterArtifacts: true`, comprobación silenciosa al iniciar y botón **Buscar actualizaciones** en **Ajustes** (y en `Ctrl + K`). Siempre muestra un modal de confirmación antes de descargar e instalar.
+- **Seguridad de claves:** la clave privada (`orynth.key`) y su contraseña (`orynth.password.txt`) se generan y mantienen fuera del repositorio (`~/.tauri/`), nunca versionadas en Git.
+
+### v0.13.0 — `2026-12-30`
 - **Hotfix de arranque y protección de datos (`src-tauri/src/main.rs`, `src/App.jsx`):**
   - Instancia única mediante mutex de Windows (`Local\OrynthUtilitySingleInstanceMutex`).
   - `load_store_safe()` **nunca sobrescribe `profiles.json`** si el archivo existe y no se puede leer o parsear; conserva el archivo intacto, bloquea escrituras destructivas y muestra un aviso en pantalla.
@@ -266,8 +271,8 @@ Consulta el registro estructurado completo en [CHANGELOG.md](CHANGELOG.md).
 
 Los instaladores oficiales para Windows (`.exe` NSIS) se publican en la sección **Releases** de GitHub (no se almacenan binarios dentro del historial de Git):
 
-- Última versión: **[`Orynth_0.13.0_x64-setup.exe`](https://github.com/Lost365/orynth/releases/download/v0.13.0/Orynth_0.13.0_x64-setup.exe)** · ([Release `v0.13.0`](https://github.com/Lost365/orynth/releases/tag/v0.13.0))
-- Versiones anteriores: **[`v0.12.0`](https://github.com/Lost365/orynth/releases/tag/v0.12.0)** · **[`v0.11.0`](https://github.com/Lost365/orynth/releases/tag/v0.11.0)** · **[`v0.10.0`](https://github.com/Lost365/orynth/releases/tag/v0.10.0)** · **[`v0.9.0`](https://github.com/Lost365/orynth/releases/tag/v0.9.0)** · **[`v0.8.0`](https://github.com/Lost365/orynth/releases/tag/v0.8.0)** · **[`v0.7.0`](https://github.com/Lost365/orynth/releases/tag/v0.7.0)** · **[`v0.6.0`](https://github.com/Lost365/orynth/releases/tag/v0.6.0)** · **[`v0.5.0`](https://github.com/Lost365/orynth/releases/tag/v0.5.0)** · **[`v0.3.1`](https://github.com/Lost365/orynth/releases/tag/v0.3.1)** · **[`v0.3.0`](https://github.com/Lost365/orynth/releases/tag/v0.3.0)** · **[`v0.2.0`](https://github.com/Lost365/orynth/releases/tag/v0.2.0)** · **[`v0.1.0` (fuente)](https://github.com/Lost365/orynth/releases/tag/v0.1.0)**
+- Última versión: **[`Orynth_0.14.0_x64-setup.exe`](https://github.com/Lost365/orynth/releases/download/v0.14.0/Orynth_0.14.0_x64-setup.exe)** · ([Release `v0.14.0`](https://github.com/Lost365/orynth/releases/tag/v0.14.0))
+- Versiones anteriores: **[`v0.13.0`](https://github.com/Lost365/orynth/releases/tag/v0.13.0)** · **[`v0.12.0`](https://github.com/Lost365/orynth/releases/tag/v0.12.0)** · **[`v0.11.0`](https://github.com/Lost365/orynth/releases/tag/v0.11.0)** · **[`v0.10.0`](https://github.com/Lost365/orynth/releases/tag/v0.10.0)** · **[`v0.9.0`](https://github.com/Lost365/orynth/releases/tag/v0.9.0)** · **[`v0.8.0`](https://github.com/Lost365/orynth/releases/tag/v0.8.0)** · **[`v0.7.0`](https://github.com/Lost365/orynth/releases/tag/v0.7.0)** · **[`v0.6.0`](https://github.com/Lost365/orynth/releases/tag/v0.6.0)** · **[`v0.5.0`](https://github.com/Lost365/orynth/releases/tag/v0.5.0)** · **[`v0.3.1`](https://github.com/Lost365/orynth/releases/tag/v0.3.1)** · **[`v0.3.0`](https://github.com/Lost365/orynth/releases/tag/v0.3.0)** · **[`v0.2.0`](https://github.com/Lost365/orynth/releases/tag/v0.2.0)** · **[`v0.1.0` (fuente)](https://github.com/Lost365/orynth/releases/tag/v0.1.0)**
 
 > **Consejo:** activa *Iniciar con Windows* únicamente desde la versión instalada, no desde `tauri dev`.
 

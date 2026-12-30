@@ -5,6 +5,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ---
 
+## [0.14.0] - 2026-12-30
+
+### Added
+- **Signed updates from GitHub Releases** (`tauri-plugin-updater`, `@tauri-apps/plugin-updater`, `src-tauri/tauri.conf.json`, `src/App.jsx`): embeds only the public *minisign* key in `plugins.updater.pubkey`, points to `https://github.com/Lost365/orynth/releases/latest/download/latest.json`, enables `createUpdaterArtifacts`, checks silently on startup and manually from **Ajustes → Buscar actualizaciones** (and `Ctrl + K`), and **always asks before downloading and installing**.
+- **Key isolation**: private signing key and password are generated and stored strictly outside the repository (`~/.tauri/`), never committed to Git.
+
+---
+
 ## [0.13.0] - 2026-12-30
 
 ### Added

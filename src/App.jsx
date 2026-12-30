@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { check as checkForAppUpdate } from "@tauri-apps/plugin-updater";
 import Splash from "./Splash.jsx";
 import Scanner from "./Scanner.jsx";
 import Keyboard25D from "./Keyboard25D.jsx";
@@ -24,7 +25,7 @@ import {
   mouseButtonLabel,
 } from "./actions.js";
 
-const APP_VERSION = "0.13.0";
+const APP_VERSION = "0.14.0";
 
 const DEFAULT_PROFILE_NAMES = [
   "Escritorio",
@@ -298,6 +299,9 @@ export default function App() {
   const [capturingEmergency, setCapturingEmergency] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [programConfirm, setProgramConfirm] = useState(null);
+  const [availableUpdate, setAvailableUpdate] = useState(null);
+  const [updateBusy, setUpdateBusy] = useState(false);
+  const [updateMsg, setUpdateMsg] = useState("");
   const [newWheelLabel, setNewWheelLabel] = useState("");
   const [newWheelType, setNewWheelType] = useState("media");
   const [newWheelValue, setNewWheelValue] = useState("play_pause");
@@ -334,6 +338,43 @@ export default function App() {
       .finally(() => setDevicesLoading(false));
   };
 
+  const handleCheckUpdates = async (silent = false) => {
+    if (!silent) {
+      setUpdateBusy(true);
+      setUpdateMsg("Buscando actualizaciones firmadas…");
+    }
+    try {
+      const update = await checkForAppUpdate();
+      if (update) {
+        setAvailableUpdate(update);
+        setUpdateMsg(`Nueva versión disponible: v${update.version}`);
+      } else if (!silent) {
+        setUpdateMsg(`Estás usando la última versión (v${APP_VERSION}).`);
+      }
+    } catch (e) {
+      if (!silent) {
+        setUpdateMsg(`No se pudo comprobar actualizaciones: ${e?.message ?? e}`);
+      }
+    } finally {
+      if (!silent) setUpdateBusy(false);
+    }
+  };
+
+  const installAvailableUpdate = async () => {
+    if (!availableUpdate) return;
+    setUpdateBusy(true);
+    setUpdateMsg("Descargando e instalando actualización firmada…");
+    try {
+      await availableUpdate.downloadAndInstall();
+      setUpdateMsg("Actualización instalada. Reinicia Orynth para aplicar los cambios.");
+      setAvailableUpdate(null);
+    } catch (e) {
+      setUpdateMsg(`Error al instalar actualización: ${e?.message ?? e}`);
+    } finally {
+      setUpdateBusy(false);
+    }
+  };
+
   const loadInitialStore = () => {
     setError("");
     invoke("get_store")
@@ -368,6 +409,8 @@ export default function App() {
     invoke("get_pointer_state")
       .then(setPointerState)
       .catch(() => {});
+    // Comprobación silenciosa al iniciar (siempre pregunta antes de instalar)
+    handleCheckUpdates(true);
   }, []);
 
   useEffect(() => {
@@ -953,6 +996,16 @@ export default function App() {
       run: () => setScanning(true),
     },
     {
+      id: "act-check-updates",
+      label: "Buscar actualizaciones",
+      group: "Sistema",
+      keywords: "version github update firmar",
+      run: () => {
+        selectTopTab("ajustes");
+        handleCheckUpdates(false);
+      },
+    },
+    {
       id: "act-guide",
       label: "Ver guía inicial",
       group: "Ayuda",
@@ -1013,6 +1066,36 @@ export default function App() {
             <div className="toast-text">
               <strong>{toast.title}</strong>
               {toast.subtitle && <span>{toast.subtitle}</span>}
+            </div>
+          </div>
+        )}
+
+        {availableUpdate && (
+          <div className="modal-backdrop" role="dialog" aria-modal="true">
+            <div className="modal-card">
+              <h3 className="modal-title">Actualización disponible</h3>
+              <p className="modal-text">
+                Hay una nueva versión firmada de Orynth:{" "}
+                <strong>v{availableUpdate.version}</strong> (actual: v{APP_VERSION}).
+              </p>
+              {availableUpdate.body && (
+                <p className="anticheat-note">{availableUpdate.body}</p>
+              )}
+              <div className="modal-actions">
+                <button
+                  disabled={updateBusy}
+                  onClick={() => setAvailableUpdate(null)}
+                >
+                  Más tarde
+                </button>
+                <button
+                  className="btn-primary"
+                  disabled={updateBusy}
+                  onClick={installAvailableUpdate}
+                >
+                  {updateBusy ? "Instalando…" : "Descargar e instalar"}
+                </button>
+              </div>
             </div>
           </div>
         )}
@@ -2517,6 +2600,26 @@ export default function App() {
               </header>
 
               <div className="settings-grid">
+                <div className="settings-card">
+                  <h2 className="section-title">Actualizaciones firmadas</h2>
+                  <p className="device-status">
+                    Versión actual: <strong>v{APP_VERSION}</strong>. Las actualizaciones se
+                    verifican con firma criptográfica <em>minisign</em> desde GitHub Releases
+                    y siempre te preguntan antes de instalar.
+                  </p>
+                  <div className="btn-row">
+                    <button
+                      type="button"
+                      className="btn-primary"
+                      disabled={updateBusy}
+                      onClick={() => handleCheckUpdates(false)}
+                    >
+                      {updateBusy ? "Comprobando…" : "Buscar actualizaciones"}
+                    </button>
+                  </div>
+                  {updateMsg && <p className="device-status">{updateMsg}</p>}
+                </div>
+
                 <div className="settings-card">
                   <h2 className="section-title">Vista de dispositivos</h2>
                   <div className="btn-row">
