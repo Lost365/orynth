@@ -65,6 +65,18 @@ pub enum Action {
     Radial,
     /// Emite un botón de mouse.
     Mouse { button: MouseButton },
+    /// Acción distinta para toque corto y pulsación larga.
+    #[serde(rename = "taphold")]
+    TapHold {
+        tap: Box<Action>,
+        hold: Box<Action>,
+        #[serde(default = "default_tap_hold_ms")]
+        threshold_ms: u64,
+    },
+}
+
+pub fn default_tap_hold_ms() -> u64 {
+    220
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -83,7 +95,8 @@ impl Action {
             | Action::Media { .. }
             | Action::Fkey { .. }
             | Action::Radial
-            | Action::Mouse { .. } => vec![],
+            | Action::Mouse { .. }
+            | Action::TapHold { .. } => vec![],
         }
     }
 }
@@ -186,6 +199,23 @@ fn validate_action(action: &Action) -> Result<(), String> {
             if *button == MouseButton::Left {
                 return Err("No se permite asignar ni remapear el clic izquierdo.".into());
             }
+            Ok(())
+        }
+        Action::TapHold {
+            tap,
+            hold,
+            threshold_ms,
+        } => {
+            if *threshold_ms < 50 || *threshold_ms > 5000 {
+                return Err("El tiempo de pulsación larga debe estar entre 50 y 5000 ms.".into());
+            }
+            if matches!(tap.as_ref(), Action::TapHold { .. })
+                || matches!(hold.as_ref(), Action::TapHold { .. })
+            {
+                return Err("No se permite anidar toque/pulsación larga dentro de sí mismo.".into());
+            }
+            validate_action(tap)?;
+            validate_action(hold)?;
             Ok(())
         }
         Action::Macro { steps } => {
@@ -1357,5 +1387,35 @@ mod tests {
         assert!(engine.resolve(0x3b, false).is_none());
         assert!(engine.resolve_mouse(MouseButton::X1, false).is_none());
         assert_eq!(engine.clear_held(), 0);
+    }
+
+    #[test]
+    fn taphold_serializes_and_validates() {
+        let action = Action::TapHold {
+            tap: Box::new(Action::Key { code: 0x01 }),
+            hold: Box::new(Action::Key { code: 0x1d }),
+            threshold_ms: 250,
+        };
+        let json = serde_json::to_string(&action).unwrap();
+        assert!(json.contains("\"type\":\"taphold\""));
+        assert!(json.contains("\"threshold_ms\":250"));
+        let decoded: Action = serde_json::from_str(&json).unwrap();
+        assert_eq!(decoded, action);
+        assert!(validate_action(&decoded).is_ok());
+
+        // Rechaza tiempo fuera de rango y anidado
+        let bad_time = Action::TapHold {
+            tap: Box::new(Action::Key { code: 0x01 }),
+            hold: Box::new(Action::Key { code: 0x1d }),
+            threshold_ms: 10,
+        };
+        assert!(validate_action(&bad_time).is_err());
+
+        let nested = Action::TapHold {
+            tap: Box::new(action),
+            hold: Box::new(Action::Disabled),
+            threshold_ms: 220,
+        };
+        assert!(validate_action(&nested).is_err());
     }
 }

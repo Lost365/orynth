@@ -5,6 +5,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ---
 
+## [0.11.0] - 2026-12-29
+
+### Added
+- **Tap vs. Hold action** (`src-tauri/src/engine.rs`, `src-tauri/src/hook.rs`, `src/App.jsx`, `src/actions.js`): `Action::TapHold { tap, hold, threshold_ms }` with adjustable threshold (`80–1000 ms` slider in UI, `50–5000 ms` validated in Rust), supporting both keyboard keys and mouse buttons without affecting unconfigured keys.
+- **Zero-reorder typing guarantee** (`flush_pending_tapholds_before`): pressing another key while a `TapHold` is waiting resolves the tap immediately and emits the new key right after it so letters are never lost or reordered.
+- **Emergency stop integration**: `emergency_stop()` clears pending `TapHold` entries and bumps `MACRO_GEN` to cancel active wait timers immediately.
+- 1 new Rust unit test (`taphold_serializes_and_validates`) — **21 passed; 0 failed**.
+
+---
+
 ## [0.10.0] - 2026-12-29
 
 ### Added

@@ -32,6 +32,9 @@ export function describeAction(a) {
   if (a.type === "disabled") return "Desactivada";
   if (a.type === "radial") return "Rueda de perfiles";
   if (a.type === "mouse") return mouseButtonLabel(a.button);
+  if (a.type === "taphold") {
+    return `Toque: ${describeAction(a.tap)} / Larga: ${describeAction(a.hold)} (${a.threshold_ms ?? 220} ms)`;
+  }
   if (a.type === "key") return nameOf(a.code);
   if (a.type === "macro") return `Macro de ${a.steps.length} pasos`;
   if (a.type === "media") return MEDIA_LABELS[a.key] ?? a.key;

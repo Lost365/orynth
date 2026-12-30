@@ -25,9 +25,109 @@ static ENGINE: OnceLock<Arc<Mutex<Engine>>> = OnceLock::new();
 static HOOK_THREAD_ID: AtomicU32 = AtomicU32::new(0);
 static HOOK_INSTALLED: AtomicBool = AtomicBool::new(false);
 static MACRO_GEN: AtomicU64 = AtomicU64::new(1);
+static TAPHOLD_SEQ: AtomicU64 = AtomicU64::new(1);
 static HELD_SCANCODES: OnceLock<Mutex<Vec<u16>>> = OnceLock::new();
 static HELD_VKS: OnceLock<Mutex<Vec<(u16, bool)>>> = OnceLock::new();
 static HELD_MOUSE: OnceLock<Mutex<Vec<MouseButton>>> = OnceLock::new();
+static PENDING_TAPHOLD: OnceLock<Mutex<Vec<PendingTapHold>>> = OnceLock::new();
+
+#[derive(Clone)]
+struct PendingTapHold {
+    id: u64,
+    trigger: u32,
+    tap: Action,
+    hold: Action,
+    resolved_hold: bool,
+}
+
+fn pending_taphold() -> &'static Mutex<Vec<PendingTapHold>> {
+    PENDING_TAPHOLD.get_or_init(|| Mutex::new(Vec::new()))
+}
+
+fn trigger_for_key(code: u16) -> u32 {
+    code as u32
+}
+
+fn trigger_for_mouse(btn: MouseButton) -> u32 {
+    0x10000 + btn as u32
+}
+
+fn start_taphold(trigger: u32, tap: Action, hold: Action, threshold_ms: u64) {
+    let id = TAPHOLD_SEQ.fetch_add(1, Ordering::SeqCst);
+    let gen = MACRO_GEN.load(Ordering::SeqCst);
+    if let Ok(mut list) = pending_taphold().lock() {
+        list.retain(|p| p.trigger != trigger);
+        list.push(PendingTapHold {
+            id,
+            trigger,
+            tap,
+            hold: hold.clone(),
+            resolved_hold: false,
+        });
+    }
+    let ms = threshold_ms.clamp(50, 5000);
+    thread::spawn(move || {
+        if !sleep_cancelable(ms, gen) {
+            return;
+        }
+        let fire_hold = {
+            let Ok(mut list) = pending_taphold().lock() else {
+                return;
+            };
+            if let Some(entry) = list.iter_mut().find(|p| p.id == id && !p.resolved_hold) {
+                entry.resolved_hold = true;
+                Some(entry.hold.clone())
+            } else {
+                None
+            }
+        };
+        if let Some(h) = fire_hold {
+            dispatch_action(h, true, false);
+        }
+    });
+}
+
+fn release_taphold(trigger: u32) {
+    let removed = pending_taphold().lock().ok().and_then(|mut list| {
+        let pos = list.iter().position(|p| p.trigger == trigger)?;
+        Some(list.remove(pos))
+    });
+    if let Some(entry) = removed {
+        if entry.resolved_hold {
+            dispatch_action(entry.hold, false, false);
+        } else {
+            dispatch_impulse(entry.tap);
+        }
+    }
+}
+
+/// Resuelve cualquier TapHold pendiente como `tap` inmediatamente antes de otra tecla,
+/// garantizando el orden exacto sin perder ni desordenar letras.
+fn flush_pending_tapholds_before(other_trigger: u32) -> bool {
+    let to_tap: Vec<Action> = pending_taphold()
+        .lock()
+        .map(|mut list| {
+            let mut taps = Vec::new();
+            let mut i = 0;
+            while i < list.len() {
+                if !list[i].resolved_hold && list[i].trigger != other_trigger {
+                    taps.push(list.remove(i).tap);
+                } else {
+                    i += 1;
+                }
+            }
+            taps
+        })
+        .unwrap_or_default();
+
+    if to_tap.is_empty() {
+        return false;
+    }
+    for tap in to_tap {
+        dispatch_impulse(tap);
+    }
+    true
+}
 
 fn held_scancodes() -> &'static Mutex<Vec<u16>> {
     HELD_SCANCODES.get_or_init(|| Mutex::new(Vec::new()))
@@ -264,6 +364,15 @@ fn play(steps: Vec<Step>) {
 pub fn emergency_stop() -> u32 {
     MACRO_GEN.fetch_add(1, Ordering::SeqCst);
 
+    let pending_cleared = pending_taphold()
+        .lock()
+        .map(|mut v| {
+            let n = v.len();
+            v.clear();
+            n
+        })
+        .unwrap_or(0);
+
     let scs: Vec<u16> = held_scancodes()
         .lock()
         .map(|mut v| std::mem::take(&mut *v))
@@ -277,7 +386,7 @@ pub fn emergency_stop() -> u32 {
         .map(|mut v| std::mem::take(&mut *v))
         .unwrap_or_default();
 
-    let count = (scs.len() + vks.len() + btns.len()) as u32;
+    let count = (pending_cleared + scs.len() + vks.len() + btns.len()) as u32;
 
     if !scs.is_empty() {
         send_scancodes(&scs, false);
@@ -308,8 +417,28 @@ fn dispatch_action(action: Action, down: bool, repeat: bool) {
                 radial::release_from_hold();
             }
         }
+        Action::TapHold { .. } => {}
         a => send_scancodes(&a.codes(), down),
     }
+}
+
+fn dispatch_triggered_action(trigger: u32, action: Action, down: bool, repeat: bool) {
+    if let Action::TapHold {
+        tap,
+        hold,
+        threshold_ms,
+    } = action
+    {
+        if down {
+            if !repeat {
+                start_taphold(trigger, *tap, *hold, threshold_ms);
+            }
+        } else {
+            release_taphold(trigger);
+        }
+        return;
+    }
+    dispatch_action(action, down, repeat);
 }
 
 fn dispatch_impulse(action: Action) {
@@ -328,6 +457,7 @@ fn dispatch_impulse(action: Action) {
             send_mouse_button(button, false);
         }
         Action::Radial => radial::open_from_impulse(),
+        Action::TapHold { tap, .. } => dispatch_impulse(*tap),
         Action::Disabled => {}
         a => {
             let codes = a.codes();
@@ -348,12 +478,26 @@ unsafe extern "system" fn kbd_proc(n: i32, w: WPARAM, l: LPARAM) -> LRESULT {
                 code |= 0x100;
             }
             let down = k.flags & LLKHF_UP == 0;
+            let trigger = trigger_for_key(code);
+
+            // Si hay un TapHold pendiente y el usuario pulsa otra tecla, resolver el tap primero
+            // y emitir la tecla nueva después en el mismo orden exacto.
+            let flushed = if down {
+                flush_pending_tapholds_before(trigger)
+            } else {
+                false
+            };
+
             let action = ENGINE
                 .get()
                 .and_then(|e| e.lock().ok()?.resolve(code, down));
             if let Some((a, repeat)) = action {
-                dispatch_action(a, down, repeat);
+                dispatch_triggered_action(trigger, a, down, repeat);
                 return 1; // bloquea la tecla original
+            }
+            if flushed {
+                send_scancodes(&[code], true);
+                return 1; // ya se emitió en orden exacto detrás del tap
             }
         }
     }
@@ -418,7 +562,7 @@ unsafe extern "system" fn mouse_proc(n: i32, w: WPARAM, l: LPARAM) -> LRESULT {
                 .get()
                 .and_then(|e| e.lock().ok()?.resolve_mouse(btn, down));
             if let Some((a, repeat)) = action {
-                dispatch_action(a, down, repeat);
+                dispatch_triggered_action(trigger_for_mouse(btn), a, down, repeat);
                 return 1;
             }
         }

@@ -19,7 +19,7 @@ import {
   mouseButtonLabel,
 } from "./actions.js";
 
-const APP_VERSION = "0.10.0";
+const APP_VERSION = "0.11.0";
 
 const DEFAULT_PROFILE_NAMES = [
   "Escritorio",
@@ -279,6 +279,10 @@ export default function App() {
   const [capturingHotkey, setCapturingHotkey] = useState(false);
   const [capturingEmergency, setCapturingEmergency] = useState(false);
   const [emergencySeq, setEmergencySeq] = useState(0);
+  const [tapHoldOn, setTapHoldOn] = useState(false);
+  const [tapCode, setTapCode] = useState("1"); // Esc
+  const [holdCode, setHoldCode] = useState("29"); // Ctrl
+  const [tapHoldMs, setTapHoldMs] = useState(220);
   const [unknownPrompt, setUnknownPrompt] = useState(null);
   const [toast, setToast] = useState(null);
   const toastTimerRef = useRef(null);
@@ -1424,6 +1428,81 @@ export default function App() {
                       <label className="toggle-row">
                         <input
                           type="checkbox"
+                          checked={tapHoldOn}
+                          onChange={(e) => setTapHoldOn(e.target.checked)}
+                        />
+                        <span>Toque corto / Pulsación larga</span>
+                      </label>
+
+                      {tapHoldOn && (
+                        <div className="macro-panel">
+                          <label className="field-stack">
+                            <span className="field-label">Toque corto</span>
+                            <select
+                              value={tapCode}
+                              onChange={(e) => setTapCode(e.target.value)}
+                            >
+                              <option value="disabled">Desactivada</option>
+                              {KEYS.map((x) => (
+                                <option key={x.id} value={String(x.id)}>
+                                  {x.label}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                          <label className="field-stack">
+                            <span className="field-label">Pulsación larga</span>
+                            <select
+                              value={holdCode}
+                              onChange={(e) => setHoldCode(e.target.value)}
+                            >
+                              <option value="disabled">Desactivada</option>
+                              {KEYS.map((x) => (
+                                <option key={x.id} value={String(x.id)}>
+                                  {x.label}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                          <label className="field-stack">
+                            <span className="field-label">
+                              Tiempo de pulsación larga ({tapHoldMs} ms)
+                            </span>
+                            <input
+                              type="range"
+                              min="80"
+                              max="1000"
+                              step="10"
+                              value={tapHoldMs}
+                              onChange={(e) => setTapHoldMs(Number(e.target.value))}
+                            />
+                          </label>
+                          <button
+                            type="button"
+                            className="btn-primary"
+                            onClick={() =>
+                              assign({
+                                type: "taphold",
+                                tap:
+                                  tapCode === "disabled"
+                                    ? { type: "disabled" }
+                                    : { type: "key", code: Number(tapCode) },
+                                hold:
+                                  holdCode === "disabled"
+                                    ? { type: "disabled" }
+                                    : { type: "key", code: Number(holdCode) },
+                                threshold_ms: Math.max(50, Math.min(5000, Number(tapHoldMs) || 220)),
+                              })
+                            }
+                          >
+                            Guardar toque / larga
+                          </button>
+                        </div>
+                      )}
+
+                      <label className="toggle-row">
+                        <input
+                          type="checkbox"
                           checked={macro}
                           onChange={(e) => setMacro(e.target.checked)}
                         />
@@ -1687,6 +1766,81 @@ export default function App() {
                           );
                         })}
                       </div>
+
+                      <label className="toggle-row">
+                        <input
+                          type="checkbox"
+                          checked={tapHoldOn}
+                          onChange={(e) => setTapHoldOn(e.target.checked)}
+                        />
+                        <span>Toque corto / Pulsación larga</span>
+                      </label>
+
+                      {tapHoldOn && (
+                        <div className="macro-panel">
+                          <label className="field-stack">
+                            <span className="field-label">Toque corto</span>
+                            <select
+                              value={tapCode}
+                              onChange={(e) => setTapCode(e.target.value)}
+                            >
+                              <option value="disabled">Desactivada</option>
+                              {KEYS.map((x) => (
+                                <option key={x.id} value={String(x.id)}>
+                                  {x.label}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                          <label className="field-stack">
+                            <span className="field-label">Pulsación larga</span>
+                            <select
+                              value={holdCode}
+                              onChange={(e) => setHoldCode(e.target.value)}
+                            >
+                              <option value="disabled">Desactivada</option>
+                              {KEYS.map((x) => (
+                                <option key={x.id} value={String(x.id)}>
+                                  {x.label}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                          <label className="field-stack">
+                            <span className="field-label">
+                              Tiempo de pulsación larga ({tapHoldMs} ms)
+                            </span>
+                            <input
+                              type="range"
+                              min="80"
+                              max="1000"
+                              step="10"
+                              value={tapHoldMs}
+                              onChange={(e) => setTapHoldMs(Number(e.target.value))}
+                            />
+                          </label>
+                          <button
+                            type="button"
+                            className="btn-primary"
+                            onClick={() =>
+                              assignMouse({
+                                type: "taphold",
+                                tap:
+                                  tapCode === "disabled"
+                                    ? { type: "disabled" }
+                                    : { type: "key", code: Number(tapCode) },
+                                hold:
+                                  holdCode === "disabled"
+                                    ? { type: "disabled" }
+                                    : { type: "key", code: Number(holdCode) },
+                                threshold_ms: Math.max(50, Math.min(5000, Number(tapHoldMs) || 220)),
+                              })
+                            }
+                          >
+                            Guardar toque / larga
+                          </button>
+                        </div>
+                      )}
 
                       <label className="toggle-row">
                         <input
