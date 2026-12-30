@@ -183,6 +183,35 @@ fn duplicate_profile(app: AppHandle, source: String, new_name: String) -> Result
 }
 
 #[tauri::command]
+fn rename_profile(app: AppHandle, old_name: String, new_name: String) -> Result<Store, String> {
+    mutate_store(&app, |s| s.rename_profile(&old_name, &new_name))
+}
+
+#[tauri::command]
+fn export_profile(engine: State<Shared>, name: String) -> Result<String, String> {
+    engine.lock().unwrap().store.export_profile(&name)
+}
+
+#[derive(Clone, Serialize)]
+struct ImportResult {
+    name: String,
+    store: Store,
+}
+
+#[tauri::command]
+fn import_profile(app: AppHandle, json: String) -> Result<ImportResult, String> {
+    let mut imported_name = String::new();
+    let store = mutate_store(&app, |s| {
+        imported_name = s.import_profile(&json)?;
+        Ok(())
+    })?;
+    Ok(ImportResult {
+        name: imported_name,
+        store,
+    })
+}
+
+#[tauri::command]
 fn delete_profile(app: AppHandle, name: String) -> Result<Store, String> {
     mutate_store(&app, |s| s.delete_profile(&name))
 }
@@ -316,6 +345,19 @@ fn list_devices() -> Vec<devices::ConnectedDevice> {
 #[tauri::command]
 fn set_device_alias(app: AppHandle, device_id: String, alias: String) -> Result<Store, String> {
     mutate_store(&app, |s| s.set_device_alias(&device_id, &alias))
+}
+
+#[tauri::command]
+fn set_device_layout(app: AppHandle, device_id: String, layout_id: String) -> Result<Store, String> {
+    mutate_store(&app, |s| s.set_device_layout(&device_id, &layout_id))
+}
+
+#[tauri::command]
+fn set_onboarding_done(app: AppHandle, done: bool) -> Result<Store, String> {
+    mutate_store(&app, |s| {
+        s.set_onboarding_done(done);
+        Ok(())
+    })
 }
 
 #[tauri::command]
@@ -588,6 +630,9 @@ fn main() {
             save_store,
             select_profile,
             duplicate_profile,
+            rename_profile,
+            export_profile,
+            import_profile,
             delete_profile,
             restore_default_profile,
             restore_missing_defaults,
@@ -609,6 +654,8 @@ fn main() {
             list_keyboards,
             list_devices,
             set_device_alias,
+            set_device_layout,
+            set_onboarding_done,
             set_mouse_action,
             get_pointer_state,
             set_pointer_speed,

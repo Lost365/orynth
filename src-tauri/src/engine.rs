@@ -88,7 +88,7 @@ impl Action {
     }
 }
 
-#[derive(Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(default)]
 pub struct ProfileMeta {
     /// Ejecutables (.exe) asociados a este perfil.
@@ -111,6 +111,10 @@ pub struct Settings {
     pub radial_hotkey: Vec<u16>,
     /// Nombres personalizados por el usuario para dispositivos (por `ContainerId`).
     pub device_aliases: BTreeMap<String, String>,
+    /// Layout de teclado elegido por el usuario (por `ContainerId`): tkl, ansi104, 75, 60, iso_la.
+    pub device_layouts: BTreeMap<String, String>,
+    /// Indica si el usuario ya vio la guía corta inicial.
+    pub onboarding_done: bool,
 }
 
 impl Default for Settings {
@@ -123,6 +127,80 @@ impl Default for Settings {
             paused_game_exes: Vec::new(),
             radial_hotkey: vec![0x1d, 0x38, 0x39], // Ctrl + Alt + Espacio
             device_aliases: BTreeMap::new(),
+            device_layouts: BTreeMap::new(),
+            onboarding_done: false,
+        }
+    }
+}
+
+pub const PROFILE_EXPORT_FORMAT: &str = "orynth-profile";
+pub const PROFILE_EXPORT_VERSION: u32 = 1;
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ExportedProfile {
+    pub format: String,
+    pub version: u32,
+    pub name: String,
+    #[serde(default)]
+    pub keys: BTreeMap<u16, Action>,
+    #[serde(default)]
+    pub mouse: BTreeMap<MouseButton, Action>,
+    #[serde(default)]
+    pub meta: ProfileMeta,
+}
+
+pub fn is_valid_layout_id(id: &str) -> bool {
+    matches!(id, "tkl" | "ansi104" | "75" | "60" | "iso_la")
+}
+
+fn validate_scancode(code: u16) -> Result<(), String> {
+    if code == 0 || code > 0x1ff {
+        return Err(format!("Scan code inválido: 0x{code:x}."));
+    }
+    Ok(())
+}
+
+fn validate_action(action: &Action) -> Result<(), String> {
+    match action {
+        Action::Key { code } => validate_scancode(*code),
+        Action::Combo { codes } => {
+            if codes.is_empty() || codes.len() > 8 {
+                return Err("Una combinación debe tener entre 1 y 8 teclas.".into());
+            }
+            for &c in codes {
+                validate_scancode(c)?;
+            }
+            Ok(())
+        }
+        Action::Disabled | Action::Media { .. } | Action::Radial => Ok(()),
+        Action::Fkey { n } => {
+            if !(13..=24).contains(n) {
+                return Err(format!("Tecla F extendida inválida: F{n}."));
+            }
+            Ok(())
+        }
+        Action::Mouse { button } => {
+            if *button == MouseButton::Left {
+                return Err("No se permite asignar ni remapear el clic izquierdo.".into());
+            }
+            Ok(())
+        }
+        Action::Macro { steps } => {
+            if steps.is_empty() || steps.len() > 100 {
+                return Err("Una macro debe tener entre 1 y 100 pasos.".into());
+            }
+            for step in steps {
+                if step.codes.is_empty() || step.codes.len() > 8 {
+                    return Err("Cada paso de macro debe tener entre 1 y 8 teclas.".into());
+                }
+                if step.delay > 60_000 {
+                    return Err("La pausa de un paso de macro supera 60 000 ms.".into());
+                }
+                for &c in &step.codes {
+                    validate_scancode(c)?;
+                }
+            }
+            Ok(())
         }
     }
 }
@@ -581,6 +659,141 @@ impl Store {
         Ok(())
     }
 
+    pub fn set_device_layout(&mut self, device_id: &str, layout_id: &str) -> Result<(), String> {
+        let id = device_id.trim();
+        if id.is_empty() {
+            return Err("ID de dispositivo inválido.".into());
+        }
+        let lay = layout_id.trim();
+        if !is_valid_layout_id(lay) {
+            return Err(format!("Layout desconocido: «{lay}»."));
+        }
+        self.settings
+            .device_layouts
+            .insert(id.to_string(), lay.to_string());
+        Ok(())
+    }
+
+    pub fn set_onboarding_done(&mut self, done: bool) {
+        self.settings.onboarding_done = done;
+    }
+
+    pub fn rename_profile(&mut self, old_name: &str, new_name: &str) -> Result<(), String> {
+        let trimmed = new_name.trim();
+        if trimmed.is_empty() {
+            return Err("Escribe un nombre para el perfil.".into());
+        }
+        if !self.profiles.contains_key(old_name) {
+            return Err(format!("No existe el perfil «{old_name}»."));
+        }
+        if old_name == trimmed {
+            return Ok(());
+        }
+        if self.profiles.contains_key(trimmed) {
+            return Err(format!("Ya existe un perfil llamado «{trimmed}»."));
+        }
+        let map = self.profiles.remove(old_name).unwrap();
+        self.profiles.insert(trimmed.to_string(), map);
+
+        if let Some(mouse_map) = self.mouse_profiles.remove(old_name) {
+            self.mouse_profiles.insert(trimmed.to_string(), mouse_map);
+        }
+        if let Some(meta) = self.profile_meta.remove(old_name) {
+            self.profile_meta.insert(trimmed.to_string(), meta);
+        }
+        if self.active == old_name {
+            self.active = trimmed.to_string();
+        }
+        Ok(())
+    }
+
+    pub fn export_profile(&self, name: &str) -> Result<String, String> {
+        let keys = self
+            .profiles
+            .get(name)
+            .cloned()
+            .ok_or_else(|| format!("No existe el perfil «{name}»."))?;
+        let mut mouse = self.mouse_profiles.get(name).cloned().unwrap_or_default();
+        mouse.remove(&MouseButton::Left);
+        let meta = self.profile_meta.get(name).cloned().unwrap_or_default();
+        let exported = ExportedProfile {
+            format: PROFILE_EXPORT_FORMAT.to_string(),
+            version: PROFILE_EXPORT_VERSION,
+            name: name.to_string(),
+            keys,
+            mouse,
+            meta,
+        };
+        serde_json::to_string_pretty(&exported).map_err(|e| e.to_string())
+    }
+
+    pub fn import_profile(&mut self, json_str: &str) -> Result<String, String> {
+        let trimmed = json_str.trim();
+        if trimmed.is_empty() {
+            return Err("El archivo está vacío.".into());
+        }
+        let parsed: ExportedProfile = serde_json::from_str(trimmed)
+            .map_err(|e| format!("El archivo no es un JSON de perfil válido: {e}"))?;
+
+        if parsed.format != PROFILE_EXPORT_FORMAT {
+            return Err("Formato no reconocido: se esperaba un perfil exportado de Orynth.".into());
+        }
+        if parsed.version != PROFILE_EXPORT_VERSION {
+            return Err(format!(
+                "Versión de perfil no soportada: {} (esperada {}).",
+                parsed.version, PROFILE_EXPORT_VERSION
+            ));
+        }
+
+        let base_name = parsed.name.trim();
+        if base_name.is_empty() {
+            return Err("El perfil no tiene un nombre válido.".into());
+        }
+        if parsed.keys.len() > 256 {
+            return Err("El perfil contiene demasiadas teclas remapeadas.".into());
+        }
+        for (&code, action) in &parsed.keys {
+            validate_scancode(code)?;
+            validate_action(action)?;
+        }
+        if parsed.mouse.contains_key(&MouseButton::Left) {
+            return Err("El perfil intenta modificar el clic izquierdo, lo cual no está permitido.".into());
+        }
+        for action in parsed.mouse.values() {
+            validate_action(action)?;
+        }
+
+        let mut target_name = base_name.to_string();
+        if self.profiles.contains_key(&target_name) {
+            let mut idx = 1;
+            loop {
+                let candidate = if idx == 1 {
+                    format!("{base_name} (importado)")
+                } else {
+                    format!("{base_name} (importado {idx})")
+                };
+                if !self.profiles.contains_key(&candidate) {
+                    target_name = candidate;
+                    break;
+                }
+                idx += 1;
+            }
+        }
+
+        let meta = ProfileMeta {
+            exes: normalize_exe_list(parsed.meta.exes),
+            preset_id: None,
+        };
+        self.profiles.insert(target_name.clone(), parsed.keys);
+        if !parsed.mouse.is_empty() {
+            self.mouse_profiles
+                .insert(target_name.clone(), parsed.mouse);
+        }
+        self.profile_meta.insert(target_name.clone(), meta);
+        self.active = target_name.clone();
+        Ok(target_name)
+    }
+
     pub fn is_game_paused(&self, exe: &str) -> bool {
         let Some(norm) = normalize_exe(exe) else {
             return false;
@@ -995,5 +1208,108 @@ mod tests {
         );
         store.set_device_alias("cid-kbd-1", "   ").unwrap();
         assert!(!store.settings.device_aliases.contains_key("cid-kbd-1"));
+    }
+
+    #[test]
+    fn device_layout_validates_and_persists() {
+        let mut store = Store::default();
+        for id in ["tkl", "ansi104", "75", "60", "iso_la"] {
+            store.set_device_layout("cid-kbd-1", id).unwrap();
+            assert_eq!(
+                store.settings.device_layouts.get("cid-kbd-1").map(String::as_str),
+                Some(id)
+            );
+        }
+        assert!(store.set_device_layout("cid-kbd-1", "desconocido").is_err());
+        assert!(store.set_device_layout("   ", "tkl").is_err());
+    }
+
+    #[test]
+    fn rename_profile_moves_keys_mouse_meta_and_active() {
+        let mut store = Store::default();
+        store.duplicate_profile("Escritorio", "Original").unwrap();
+        store
+            .profiles
+            .get_mut("Original")
+            .unwrap()
+            .insert(0x3a, Action::Key { code: 0x01 });
+        store
+            .set_mouse_action("Original", MouseButton::X1, Some(Action::Radial))
+            .unwrap();
+        store
+            .set_profile_exes("Original", vec!["demo.exe".into()])
+            .unwrap();
+
+        assert!(store.rename_profile("Original", "   ").is_err());
+        assert!(store.rename_profile("Original", "Photoshop").is_err());
+        assert!(store.rename_profile("Inexistente", "Nuevo").is_err());
+
+        store.rename_profile("Original", "Renombrado").unwrap();
+        assert_eq!(store.active, "Renombrado");
+        assert!(!store.profiles.contains_key("Original"));
+        assert_eq!(store.profiles["Renombrado"][&0x3a].codes(), vec![0x01]);
+        assert_eq!(
+            store.mouse_profiles["Renombrado"][&MouseButton::X1],
+            Action::Radial
+        );
+        assert_eq!(store.profile_meta["Renombrado"].exes, vec!["demo.exe"]);
+    }
+
+    #[test]
+    fn export_and_import_profile_validates_strictly() {
+        let mut store = Store::default();
+        store.duplicate_profile("Escritorio", "Trabajo").unwrap();
+        store
+            .profiles
+            .get_mut("Trabajo")
+            .unwrap()
+            .insert(0x3b, Action::Media { key: MediaKey::VolumeMute });
+        store
+            .set_mouse_action("Trabajo", MouseButton::X2, Some(Action::Radial))
+            .unwrap();
+        store
+            .set_profile_exes("Trabajo", vec!["C:\\Apps\\Tool.EXE".into()])
+            .unwrap();
+
+        let json = store.export_profile("Trabajo").unwrap();
+        let imported_name = store.import_profile(&json).unwrap();
+        assert_eq!(imported_name, "Trabajo (importado)");
+        assert_eq!(store.active, "Trabajo (importado)");
+        assert_eq!(
+            store.profiles["Trabajo (importado)"][&0x3b],
+            Action::Media { key: MediaKey::VolumeMute }
+        );
+        assert_eq!(
+            store.mouse_profiles["Trabajo (importado)"][&MouseButton::X2],
+            Action::Radial
+        );
+        assert_eq!(store.profile_meta["Trabajo (importado)"].exes, vec!["tool.exe"]);
+
+        // Rechaza archivo malformado, formato equivocado, versión inválida y clic izquierdo
+        assert!(store.import_profile("").is_err());
+        assert!(store.import_profile("{no-json").is_err());
+        assert!(store
+            .import_profile(r#"{"format":"otro","version":1,"name":"X"}"#)
+            .is_err());
+        assert!(store
+            .import_profile(r#"{"format":"orynth-profile","version":99,"name":"X"}"#)
+            .is_err());
+        assert!(store
+            .import_profile(r#"{"format":"orynth-profile","version":1,"name":"X","mouse":{"left":{"type":"disabled"}}}"#)
+            .is_err());
+        assert!(store
+            .import_profile(r#"{"format":"orynth-profile","version":1,"name":"X","keys":{"0":{"type":"disabled"}}}"#)
+            .is_err());
+        assert!(store
+            .import_profile(r#"{"format":"orynth-profile","version":1,"name":"X","keys":{"59":{"type":"macro","steps":[]}}}"#)
+            .is_err());
+    }
+
+    #[test]
+    fn onboarding_flag_defaults_false_and_updates() {
+        let mut store = Store::default();
+        assert!(!store.settings.onboarding_done);
+        store.set_onboarding_done(true);
+        assert!(store.settings.onboarding_done);
     }
 }

@@ -8,7 +8,7 @@ import Mouse3D from "./Mouse3D.jsx";
 import DevicePreview3D from "./DevicePreview3D.jsx";
 import wordmark from "./assets/wordmark.png";
 import appIcon from "./assets/app-icon.png";
-import { ROWS, KEYS, CODES, MODS, nameOf } from "./layout.js";
+import { ROWS, KEYS, CODES, MODS, LAYOUT_OPTIONS, buildLayout, nameOf } from "./layout.js";
 import {
   ACTION_CATEGORIES,
   APP_SHORTCUT_GUIDES,
@@ -18,7 +18,7 @@ import {
   mouseButtonLabel,
 } from "./actions.js";
 
-const APP_VERSION = "0.7.0";
+const APP_VERSION = "0.8.0";
 
 const DEFAULT_PROFILE_NAMES = [
   "Escritorio",
@@ -72,10 +72,12 @@ function formatKeyEventToCombo(e) {
 function DeviceCard({
   device,
   alias,
+  layoutId,
   isEditing,
   animationsEnabled,
   onEdit,
   onRename,
+  onLayoutChange,
 }) {
   const [hovered, setHovered] = useState(false);
   const [pointer, setPointer] = useState(null);
@@ -197,6 +199,22 @@ function DeviceCard({
           ))}
         </div>
 
+        {device.kind === "keyboard" && (
+          <label className="device-layout-row">
+            <span>Layout</span>
+            <select
+              value={layoutId || "tkl"}
+              onChange={(e) => onLayoutChange(device.id, e.target.value)}
+            >
+              {LAYOUT_OPTIONS.map((opt) => (
+                <option key={opt.id} value={opt.id}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+
         <div className="device-card-footer">
           <button className="btn-edit-device" onClick={() => onEdit(device)}>
             Editar
@@ -215,8 +233,9 @@ export default function App() {
   const [error, setError] = useState("");
   const [tab, setTab] = useState("dispositivos"); // "dispositivos" | "juegos" | "perfiles" | "ajustes"
   const [editingDevice, setEditingDevice] = useState(null);
-  const [dialog, setDialog] = useState(null); // delete | restore | duplicate
+  const [dialog, setDialog] = useState(null); // delete | restore | duplicate | rename
   const [dupName, setDupName] = useState("");
+  const importInputRef = useRef(null);
   const [splashPhase, setSplashPhase] = useState("boot");
   const splashTriggeredRef = useRef(false);
 
@@ -461,6 +480,12 @@ export default function App() {
 
   const animationsEnabled = store.settings?.animations_enabled !== false;
   const deviceAliases = store.settings?.device_aliases ?? {};
+  const deviceLayouts = store.settings?.device_layouts ?? {};
+  const showOnboarding = store.settings?.onboarding_done === false;
+  const activeLayoutId = editingDevice?.kind === "keyboard"
+    ? deviceLayouts[editingDevice.id] || "tkl"
+    : "tkl";
+  const activePresetLayout = buildLayout(activeLayoutId);
   const profileNames = Object.keys(store.profiles);
   const map = store.profiles[store.active] ?? {};
   const mappedCount = Object.keys(map).length;
@@ -474,8 +499,10 @@ export default function App() {
     activeMeta.preset_id || DEFAULT_PROFILE_NAMES.includes(store.active)
   );
   const hasMissingDefaults = DEFAULT_PROFILE_NAMES.some((n) => !store.profiles[n]);
-  const activeLayout = useScanned && layout ? layout : standardLayout;
-  const layoutLabel = useScanned && layout ? "Teclado escaneado" : "Layout estándar";
+  const activeLayout = useScanned && layout ? layout : activePresetLayout;
+  const activeLayoutMeta = LAYOUT_OPTIONS.find((l) => l.id === activeLayoutId);
+  const layoutLabel =
+    useScanned && layout ? "Teclado escaneado" : activeLayoutMeta?.label || "TKL (80%)";
 
   const iconForProfile = (pName) => {
     const pid =
@@ -599,6 +626,45 @@ export default function App() {
     setDialog({ type: "duplicate", target: store.active });
   };
 
+  const openRename = (target) => {
+    setDupName(target);
+    setDialog({ type: "rename", target });
+  };
+
+  const exportProfile = async (target) => {
+    try {
+      const json = await invoke("export_profile", { name: target });
+      const blob = new Blob([json], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      const safe = target.replace(/[<>:"/\\|?*]+/g, "_");
+      a.download = `orynth-perfil-${safe}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      showToast(target, "Perfil exportado a JSON");
+    } catch (e) {
+      setError(String(e));
+    }
+  };
+
+  const handleImportFile = async (e) => {
+    const picked = e.target.files?.[0];
+    e.target.value = "";
+    if (!picked) return;
+    try {
+      const text = await picked.text();
+      const res = await invoke("import_profile", { json: text });
+      setStore(res.store);
+      setError("");
+      showToast(res.name, "Perfil importado");
+    } catch (err) {
+      setError(String(err));
+    }
+  };
+
   const confirmDialog = async () => {
     if (!dialog) return;
     const { type, target } = dialog;
@@ -610,6 +676,12 @@ export default function App() {
       const trimmed = dupName.trim();
       if (!trimmed) return;
       if (await runStoreCmd("duplicate_profile", { source: target, newName: trimmed })) {
+        setDialog(null);
+      }
+    } else if (type === "rename") {
+      const trimmed = dupName.trim();
+      if (!trimmed) return;
+      if (await runStoreCmd("rename_profile", { oldName: target, newName: trimmed })) {
         setDialog(null);
       }
     }
@@ -686,6 +758,10 @@ export default function App() {
 
   const renameDevice = (deviceId, alias) => {
     runStoreCmd("set_device_alias", { deviceId, alias });
+  };
+
+  const changeDeviceLayout = (deviceId, layoutId) => {
+    runStoreCmd("set_device_layout", { deviceId, layoutId });
   };
 
   const editingName = editingDevice
@@ -798,6 +874,53 @@ export default function App() {
           </div>
         )}
 
+        {showOnboarding && (
+          <div className="modal-backdrop" role="dialog" aria-modal="true">
+            <div className="modal-card modal-wide onboarding-card">
+              <div className="modal-head-row">
+                <img className="modal-app-icon" src={appIcon} alt="" />
+                <div>
+                  <h3 className="modal-title">Bienvenido a Orynth</h3>
+                  <p className="modal-sub">Guía rápida · v{APP_VERSION}</p>
+                </div>
+              </div>
+              <ol className="onboarding-steps">
+                <li>
+                  <strong>Elige tu dispositivo y layout</strong>
+                  <span>
+                    En <em>Dispositivos</em> selecciona tu teclado (ANSI 104, TKL, 75%, 60% o
+                    ISO con Ñ) o tu mouse. Se recuerda por dispositivo físico.
+                  </span>
+                </li>
+                <li>
+                  <strong>Perfiles, juegos y rueda</strong>
+                  <span>
+                    Crea, renombra, exporta o importa perfiles desde <em>Perfiles</em>. Mantén{" "}
+                    <code>{formatHotkey(store.settings?.radial_hotkey)}</code> para abrir la
+                    rueda en cualquier momento.
+                  </span>
+                </li>
+                <li>
+                  <strong>Escáner y puntero</strong>
+                  <span>
+                    Usa <em>Escanear mi teclado</em> con corrección de perspectiva de 4
+                    esquinas. En el editor del mouse, la velocidad del puntero se restaura al
+                    cerrar Orynth.
+                  </span>
+                </li>
+              </ol>
+              <div className="modal-actions">
+                <button
+                  className="btn-primary"
+                  onClick={() => runStoreCmd("set_onboarding_done", { done: true })}
+                >
+                  Entendido
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
         {dialog && (
           <div
             className="modal-backdrop"
@@ -811,6 +934,8 @@ export default function App() {
                   ? "Eliminar perfil"
                   : dialog.type === "restore"
                   ? "Restaurar perfil por defecto"
+                  : dialog.type === "rename"
+                  ? "Renombrar perfil"
                   : "Duplicar perfil"}
               </h3>
               {dialog.type === "delete" && (
@@ -825,9 +950,11 @@ export default function App() {
                   conservarán los <code>.exe</code> asociados.
                 </p>
               )}
-              {dialog.type === "duplicate" && (
+              {(dialog.type === "duplicate" || dialog.type === "rename") && (
                 <label className="field-stack">
-                  <span className="field-label">Nombre del nuevo perfil</span>
+                  <span className="field-label">
+                    {dialog.type === "rename" ? "Nuevo nombre" : "Nombre del nuevo perfil"}
+                  </span>
                   <input
                     autoFocus
                     value={dupName}
@@ -841,13 +968,18 @@ export default function App() {
                 <button onClick={() => setDialog(null)}>Cancelar</button>
                 <button
                   className={dialog.type === "delete" ? "btn-danger" : "btn-primary"}
-                  disabled={dialog.type === "duplicate" && !dupName.trim()}
+                  disabled={
+                    (dialog.type === "duplicate" || dialog.type === "rename") &&
+                    !dupName.trim()
+                  }
                   onClick={confirmDialog}
                 >
                   {dialog.type === "delete"
                     ? "Eliminar"
                     : dialog.type === "restore"
                     ? "Restaurar"
+                    : dialog.type === "rename"
+                    ? "Renombrar"
                     : "Duplicar"}
                 </button>
               </div>
@@ -977,10 +1109,12 @@ export default function App() {
                       <DeviceCard
                         device={dev}
                         alias={deviceAliases[dev.id] || ""}
+                        layoutId={deviceLayouts[dev.id] || "tkl"}
                         isEditing={false}
                         animationsEnabled={animationsEnabled}
                         onEdit={openDeviceEditor}
                         onRename={renameDevice}
+                        onLayoutChange={changeDeviceLayout}
                       />
                     </div>
                   ))}
@@ -1019,6 +1153,21 @@ export default function App() {
                     </div>
                   </div>
                   <div className="header-btn-group">
+                    <select
+                      className="layout-select"
+                      aria-label="Layout del teclado"
+                      value={activeLayoutId}
+                      onChange={(e) => {
+                        setUseScanned(false);
+                        changeDeviceLayout(editingDevice.id, e.target.value);
+                      }}
+                    >
+                      {LAYOUT_OPTIONS.map((opt) => (
+                        <option key={opt.id} value={opt.id}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
                     {layout && (
                       <button
                         className="btn-compact"
@@ -1772,6 +1921,19 @@ export default function App() {
                   <h1 className="stage-title">Perfiles</h1>
                 </div>
                 <div className="header-btn-group">
+                  <input
+                    ref={importInputRef}
+                    type="file"
+                    accept=".json,application/json"
+                    style={{ display: "none" }}
+                    onChange={handleImportFile}
+                  />
+                  <button
+                    className="btn-compact"
+                    onClick={() => importInputRef.current?.click()}
+                  >
+                    Importar JSON
+                  </button>
                   {hasMissingDefaults && (
                     <button
                       className="btn-compact"
@@ -1850,6 +2012,18 @@ export default function App() {
                           }}
                         >
                           Editar teclas
+                        </button>
+                        <button
+                          className="btn-compact"
+                          onClick={() => openRename(p)}
+                        >
+                          Renombrar
+                        </button>
+                        <button
+                          className="btn-compact"
+                          onClick={() => exportProfile(p)}
+                        >
+                          Exportar
                         </button>
                         <button
                           className="btn-compact"
@@ -1934,6 +2108,12 @@ export default function App() {
                     Activado por defecto e independiente del ajuste de animaciones de Windows.
                     No consume CPU/GPU cuando la ventana está oculta en la bandeja.
                   </p>
+                  <button
+                    className="btn-compact"
+                    onClick={() => runStoreCmd("set_onboarding_done", { done: false })}
+                  >
+                    Ver guía inicial
+                  </button>
                 </div>
 
                 <div className="settings-card">

@@ -183,8 +183,63 @@ function detectBoxes(cv, data, width, height) {
   return out;
 }
 
+function warpPerspective(cv, data, width, height, corners) {
+  if (!Array.isArray(corners) || corners.length !== 4) {
+    throw new Error("Se necesitan exactamente 4 esquinas para corregir la perspectiva.");
+  }
+  const [tl, tr, br, bl] = corners;
+  const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+  const rawW = Math.max(dist(tl, tr), dist(bl, br));
+  const rawH = Math.max(dist(tl, bl), dist(tr, br));
+  if (rawW < 40 || rawH < 20) {
+    throw new Error("El área seleccionada es demasiado pequeña.");
+  }
+  const k = Math.min(1, 1280 / Math.max(rawW, rawH));
+  const dstW = Math.max(64, Math.round(rawW * k));
+  const dstH = Math.max(32, Math.round(rawH * k));
+
+  const src = cv.matFromImageData({
+    data: new Uint8ClampedArray(data),
+    width,
+    height,
+  });
+  const dst = new cv.Mat();
+  const srcTri = cv.matFromArray(4, 1, cv.CV_32FC2, [
+    tl.x, tl.y,
+    tr.x, tr.y,
+    br.x, br.y,
+    bl.x, bl.y,
+  ]);
+  const dstTri = cv.matFromArray(4, 1, cv.CV_32FC2, [
+    0, 0,
+    dstW, 0,
+    dstW, dstH,
+    0, dstH,
+  ]);
+  const M = cv.getPerspectiveTransform(srcTri, dstTri);
+
+  try {
+    cv.warpPerspective(
+      src,
+      dst,
+      M,
+      new cv.Size(dstW, dstH),
+      cv.INTER_LINEAR,
+      cv.BORDER_REPLICATE
+    );
+    const copy = new Uint8ClampedArray(dst.data);
+    return { buffer: copy.buffer, width: dstW, height: dstH };
+  } finally {
+    src.delete();
+    dst.delete();
+    srcTri.delete();
+    dstTri.delete();
+    M.delete();
+  }
+}
+
 self.onmessage = (event) => {
-  const { id, buffer, width, height } = event.data || {};
+  const { id, mode, buffer, width, height, corners } = event.data || {};
   loadOpenCv((err) => {
     if (err) {
       self.postMessage({ id, error: err.message || String(err) });
@@ -192,6 +247,21 @@ self.onmessage = (event) => {
     }
     try {
       // Nunca se hace await ni se devuelve cv en ninguna promesa
+      if (mode === "warp") {
+        const warped = warpPerspective(cvRef, buffer, width, height, corners);
+        const boxes = detectBoxes(cvRef, warped.buffer, warped.width, warped.height);
+        self.postMessage(
+          {
+            id,
+            warpedBuffer: warped.buffer,
+            width: warped.width,
+            height: warped.height,
+            boxes,
+          },
+          [warped.buffer]
+        );
+        return;
+      }
       const boxes = detectBoxes(cvRef, buffer, width, height);
       self.postMessage({ id, boxes });
     } catch (e) {

@@ -300,7 +300,7 @@ export default function Keyboard3D({
       pickables.push(topMesh);
 
       const canvas = document.createElement("canvas");
-      const text = nameOf(b.id);
+      const text = b.label ?? nameOf(b.id);
       drawLabelCanvas(canvas, text, topW, topH, false, false);
       const texture = new THREE.CanvasTexture(canvas);
       texture.colorSpace = THREE.SRGBColorSpace;

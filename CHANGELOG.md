@@ -5,6 +5,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ---
 
+## [0.8.0] - 2026-12-29
+
+### Added
+- **Per-keyboard layout selector** (`src/layout.js`, `src/Keyboard3D.jsx`, `src-tauri/src/engine.rs`): **TKL (80%)**, **ANSI 104 (full)**, **75%**, **60%**, and **ISO Latinoamericano (con Ñ and `<>`)** selectable per physical keyboard from **Dispositivos** and the editor header, persisted by `ContainerId` (`device_layouts`).
+- **Full assignable key set**: added `Impr Pant` (`0x137`, `PrintScreen`), `Bloq Despl` (`0x46`, `ScrollLock`), and `Pausa` (`0x45`, `Pause`) alongside ISO `<>` (`0x56`) and the full 17-key numpad, preserving `AltGr` (`0x138`) handling.
+- **Scanner 4-corner perspective correction & direct box editing** (`public/detect.worker.js`, `src/detect.js`, `src/Scanner.jsx`): draggable 4-corner quad (`SI → SD → ID → II`) warped via OpenCV `getPerspectiveTransform` + `warpPerspective` inside the local Web Worker and re-detected without retaking the photo; drag-to-move boxes, bottom-right handle drag-to-resize, plus add/delete.
+- **Profile rename, export & validated import** (`src-tauri/src/engine.rs`, `src-tauri/src/main.rs`, `src/App.jsx`): atomic `rename_profile` across `profiles`, `mouse_profiles`, `profile_meta`, and `active`; `export_profile` (versioned JSON `orynth-profile` v1); `import_profile` with strict validation (format, version, scan codes, combos, macros, and left-click rejection) and automatic name-collision suffixing.
+- **First-run short guide / onboarding** (`onboarding_done` flag, welcome modal with 3 concise steps, and **Ver guía inicial** button in **Ajustes**).
+- 4 new Rust unit tests (`device_layout_validates_and_persists`, `rename_profile_moves_keys_mouse_meta_and_active`, `export_and_import_profile_validates_strictly`, `onboarding_flag_defaults_false_and_updates`) — **18 passed; 0 failed**.
+
+---
+
 ## [0.7.0] - 2026-12-29
 
 ### Added

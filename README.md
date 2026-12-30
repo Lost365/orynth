@@ -4,7 +4,7 @@
   <h3>Utilidad de código abierto para remapear teclados en Windows con interfaz 3D, detección automática de juegos y selector radial.</h3>
 
   <p>
-    <img src="https://img.shields.io/badge/versi%C3%B3n-0.7.0-7a3aea?style=flat-square" alt="Versión 0.7.0" />
+    <img src="https://img.shields.io/badge/versi%C3%B3n-0.8.0-7a3aea?style=flat-square" alt="Versión 0.8.0" />
     <img src="https://img.shields.io/badge/licencia-MIT%20(Open%20Source)-4ad08a?style=flat-square" alt="Licencia MIT" />
     <img src="https://img.shields.io/badge/plataforma-Windows%2010%2F11%20x64-1a1a22?style=flat-square" alt="Windows 10/11 x64" />
     <img src="https://img.shields.io/badge/Tauri-2-24C8DB?style=flat-square" alt="Tauri 2" />
@@ -28,6 +28,10 @@ La rama `main` está protegida en GitHub: ningún cambio se integra ni modifica 
 
 ## Características principales
 
+- **Layouts por teclado y catálogo completo de teclas:** **ANSI 104**, **TKL (80%)**, **75%**, **60%** e **ISO Latinoamericano (con Ñ y `<>`)**, elegibles individualmente por teclado desde **Dispositivos** y persistidos por `ContainerId` (`device_layouts`). Todas las teclas asignables, incluidas `Impr Pant` (`0x137`), `Bloq Despl` (`0x46`), `Pausa` (`0x45`), teclado numérico completo y `<>` ISO (`0x56`), manteniendo `AltGr` (`0x138`) intacto.
+- **Escáner con corrección de perspectiva y edición directa:** modo de **4 esquinas** arrastrables (`cv.getPerspectiveTransform` + `cv.warpPerspective` en el Web Worker local sin repetir la foto), arrastre para **mover** cajas, esquina inferior derecha para **redimensionar**, añadir y borrar cajas manualmente.
+- **Renombrar, exportar e importar perfiles:** renombrado atómico (`profiles`, `mouse_profiles`, `profile_meta`, `active`), exportación a `.json` versionado (`orynth-profile` v1) e importación con validación estricta (formato, versión, scan codes, combos, macros y rechazo del clic izquierdo).
+- **Guía corta inicial:** modal de bienvenida de 3 pasos la primera vez que se abre Orynth (`onboarding_done`), con botón **Ver guía inicial** en **Ajustes**.
 - **Pantalla inicial «Dispositivos» y barra superior estilo G HUB:** tarjetas por cada teclado y mouse físico agrupadas por `ContainerId` real (sin fusionar dos dispositivos con el mismo `VID:PID`), nombre real HID con opción de renombrar alias, actualización en vivo (`WM_INPUT_DEVICE_CHANGE` / `RIDEV_DEVNOTIFY`) y vistas previas 3D en Three.js.
 - **Editor 3D detallado del mouse y remapeo `WH_MOUSE_LL`:** carcasa esculpida paramétricamente con palas independientes con bisagra, rueda ranurada de 24 relieves, iluminación de estudio (`RoomEnvironment` PMREM), órbita libre (`OrbitControls`) y 7 etiquetas con líneas guía proyectadas hacia cada botón. Reasignación no bloqueante (`WM_MOUSEMOVE` sin mutex), protección absoluta del clic izquierdo, liberación consistente tras cambio de perfil (`held_mouse`) y soporte para abrir la rueda de perfiles (`Action::Radial`).
 - **Control seguro de puntero (sin comandos HID a ciegas):** velocidad del puntero (`1–20`) y **Modo precisión** vía `SystemParametersInfoW` con `fWinIni = 0` (no permanente), respaldo automático en disco (`pointer_backup.json`) antes del primer cambio, restauración al salir y recuperación automática tras cierres inesperados. No etiqueta como DPI ningún mouse sin protocolo comprobado.
