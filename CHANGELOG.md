@@ -5,6 +5,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ---
 
+## [0.15.0] - 2026-12-30
+
+### Added
+- **Phase 1 — Diagnostics** (`src/Diagnostics.jsx`, `src-tauri/src/main.rs`, `src/App.jsx`, `src/styles.css`): new **Diagnóstico** tab (and `Ctrl + K` shortcut), strictly in-memory with zero disk logging or network calls.
+- **Safe remapping suspension** (`set_diagnostic_mode`): releases all synthetic keys/buttons on enter and leave (`emergency_stop` + `clear_held`), suspends remapping while focused inside **Diagnóstico**, and restores it only if **Diagnóstico** itself suspended it (never overrides an emergency or manual pause).
+- **Tools**: key & ghosting tester (displays exact simultaneous key set without claiming hardware limits), stuck-key detector with adjustable threshold, double-click **posible rebote** detector with adjustable threshold, orientative input intervals (with explicit note that it does not measure hardware latency), and optional `Bloq Mayús` / `Bloq Num` notices (off by default).
+
+---
+
 ## [0.14.3] - 2026-12-30
 
 ### Changed

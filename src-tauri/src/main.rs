@@ -33,6 +33,14 @@ type SharedGames = Arc<Mutex<Vec<DetectedGame>>>;
 type SharedPrompted = Arc<Mutex<HashSet<String>>>;
 type SharedLoadWarning = Arc<Mutex<Option<String>>>;
 
+#[derive(Clone, Default)]
+struct DiagnosticState {
+    /// true solo si Diagnóstico suspendió el remapeo (nunca pisa pausa de emergencia o manual).
+    suspended_by_diag: bool,
+}
+
+type SharedDiag = Arc<Mutex<DiagnosticState>>;
+
 fn acquire_single_instance() -> bool {
     use windows_sys::Win32::Foundation::{GetLastError, ERROR_ALREADY_EXISTS};
     #[link(name = "kernel32")]
@@ -644,6 +652,49 @@ fn set_enabled(app: AppHandle, enabled: bool) -> bool {
     old
 }
 
+/// Entra o sale del modo diagnóstico: siempre suelta todas las teclas/botones sintéticos
+/// y solo reactiva el remapeo si FUE Diagnóstico quien lo suspendió (nunca tras emergencia).
+#[tauri::command]
+fn set_diagnostic_mode(app: AppHandle, active: bool) -> bool {
+    let _ = hook::emergency_stop();
+    let (was_enabled, paused_for_game) = {
+        let state = app.state::<Shared>();
+        let mut e = state.lock().unwrap();
+        let _ = e.clear_held();
+        (e.enabled, e.paused_for_game)
+    };
+
+    let diag = app.state::<SharedDiag>();
+    let mut d = diag.lock().unwrap();
+    if active {
+        if was_enabled && !paused_for_game && !d.suspended_by_diag {
+            d.suspended_by_diag = true;
+            hook::set_installed(false);
+            let _ = app.emit(
+                "hook-status",
+                HookStatus {
+                    installed: false,
+                    enabled: false,
+                    paused_for_game: None,
+                },
+            );
+        }
+        return d.suspended_by_diag;
+    }
+
+    if d.suspended_by_diag {
+        d.suspended_by_diag = false;
+        let still_enabled = app.state::<Shared>().lock().unwrap().enabled;
+        if still_enabled && !paused_for_game {
+            hook::set_installed(true);
+            emit_hook_status(&app);
+            return true;
+        }
+    }
+    emit_hook_status(&app);
+    false
+}
+
 fn show(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.show();
@@ -865,6 +916,7 @@ fn main() {
     let games_cache: SharedGames = Arc::new(Mutex::new(Vec::new()));
     let prompted: SharedPrompted = Arc::new(Mutex::new(HashSet::new()));
     let warning_state: SharedLoadWarning = Arc::new(Mutex::new(None));
+    let diag_state: SharedDiag = Arc::new(Mutex::new(DiagnosticState::default()));
     let ptr_mgr: pointer::SharedPointer = Arc::new(Mutex::new(pointer::PointerManager::init(
         PathBuf::from("pointer_backup.json"),
     )));
@@ -882,6 +934,7 @@ fn main() {
         .manage(games_cache)
         .manage(prompted)
         .manage(warning_state)
+        .manage(diag_state)
         .manage(ptr_mgr)
         .plugin(tauri_plugin_autostart::init(
             MacosLauncher::LaunchAgent,
@@ -934,6 +987,7 @@ fn main() {
             set_pointer_precision,
             restore_pointer,
             set_enabled,
+            set_diagnostic_mode,
             scan::start_scan,
             scan::stop_scan
         ])

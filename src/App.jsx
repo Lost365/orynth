@@ -9,6 +9,7 @@ import Mouse25D from "./Mouse25D.jsx";
 import DevicePreview25D from "./DevicePreview25D.jsx";
 import MacroRecorder from "./MacroRecorder.jsx";
 import CommandPalette from "./CommandPalette.jsx";
+import Diagnostics from "./Diagnostics.jsx";
 
 // 3D se carga bajo demanda solo si el usuario elige "Vista: 3D" en Ajustes
 const Keyboard3D = lazy(() => import("./Keyboard3D.jsx"));
@@ -25,7 +26,7 @@ import {
   mouseButtonLabel,
 } from "./actions.js";
 
-const APP_VERSION = "0.14.3";
+const APP_VERSION = "0.15.0";
 
 const DEFAULT_PROFILE_NAMES = [
   "Escritorio",
@@ -245,7 +246,9 @@ export default function App() {
   const [mods, setMods] = useState([]);
   const [name, setName] = useState("");
   const [error, setError] = useState("");
-  const [tab, setTab] = useState("dispositivos"); // "dispositivos" | "juegos" | "perfiles" | "ajustes"
+  const [tab, setTab] = useState("dispositivos"); // "dispositivos" | "juegos" | "perfiles" | "diagnostico" | "ajustes"
+  const [lockNoticesEnabled, setLockNoticesEnabled] = useState(false);
+  const [lockState, setLockState] = useState({ caps: false, num: false });
   const [editingDevice, setEditingDevice] = useState(null);
   const [dialog, setDialog] = useState(null); // delete | restore | duplicate | rename
   const [dupName, setDupName] = useState("");
@@ -968,6 +971,13 @@ export default function App() {
       run: () => selectTopTab("perfiles"),
     },
     {
+      id: "nav-diagnostics",
+      label: "Ir a Diagnóstico",
+      group: "Navegación",
+      keywords: "ghosting teclas pegadas doble clic rebote",
+      run: () => selectTopTab("diagnostico"),
+    },
+    {
       id: "nav-settings",
       label: "Ir a Ajustes",
       group: "Navegación",
@@ -1366,6 +1376,12 @@ export default function App() {
                 Perfiles
               </button>
               <button
+                className={`topbar-link${tab === "diagnostico" ? " on" : ""}`}
+                onClick={() => selectTopTab("diagnostico")}
+              >
+                Diagnóstico
+              </button>
+              <button
                 className={`topbar-link${tab === "ajustes" ? " on" : ""}`}
                 onClick={() => selectTopTab("ajustes")}
               >
@@ -1419,6 +1435,16 @@ export default function App() {
         </header>
 
         {/* Contenido principal */}
+        {lockNoticesEnabled && (
+          <div className="lock-pills" role="status">
+            <span className={`lock-pill${lockState.caps ? " on" : ""}`}>
+              Bloq Mayús: {lockState.caps ? "ON" : "OFF"}
+            </span>
+            <span className={`lock-pill${lockState.num ? " on" : ""}`}>
+              Bloq Num: {lockState.num ? "ON" : "OFF"}
+            </span>
+          </div>
+        )}
         {loadWarning && (
           <div className="emergency-banner" role="alert">
             <span>
@@ -2587,6 +2613,15 @@ export default function App() {
                 )}
               </div>
             </section>
+          )}
+
+          {/* Pestaña Diagnóstico (Fase 1) */}
+          {tab === "diagnostico" && (
+            <Diagnostics
+              lockNoticesEnabled={lockNoticesEnabled}
+              onToggleLockNotices={setLockNoticesEnabled}
+              onLockChange={setLockState}
+            />
           )}
 
           {/* Pestaña Ajustes */}
