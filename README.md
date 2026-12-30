@@ -4,7 +4,7 @@
   <h3>Utilidad de código abierto para remapear teclados en Windows con interfaz 3D, detección automática de juegos y selector radial.</h3>
 
   <p>
-    <img src="https://img.shields.io/badge/versi%C3%B3n-0.17.0-7a3aea?style=flat-square" alt="Versión 0.17.0" />
+    <img src="https://img.shields.io/badge/versi%C3%B3n-0.18.0-7a3aea?style=flat-square" alt="Versión 0.18.0" />
     <img src="https://img.shields.io/badge/licencia-MIT%20(Open%20Source)-4ad08a?style=flat-square" alt="Licencia MIT" />
     <img src="https://img.shields.io/badge/plataforma-Windows%2010%2F11%20x64-1a1a22?style=flat-square" alt="Windows 10/11 x64" />
     <img src="https://img.shields.io/badge/Tauri-2-24C8DB?style=flat-square" alt="Tauri 2" />
@@ -169,7 +169,10 @@ Todos los perfiles usan exclusivamente teclas `F1–F12` como disparadores:
 
 Consulta el registro estructurado completo en [CHANGELOG.md](CHANGELOG.md).
 
-### v0.17.0 — `2026-12-30` *(Última)*
+### v0.18.0 — `2026-12-30` *(Última)*
+- **Fase 4 — Personalización (`src/PersonalizationPanel.jsx`, `src/App.jsx`):** nueva pestaña **Personalizar** (y acceso en `Ctrl + K`) con estilo de cursor por perfil, asociación opcional de fondos de Wallpaper Engine por perfil (`-control openWallpaper`) y ficha local de notas por juego.
+
+### v0.17.0 — `2026-12-30`
 - **Fase 3 — En pantalla (`src/ScreenPanel.jsx`, `src/App.jsx`):** nueva pestaña **En pantalla** (y acceso en `Ctrl + K`), todo apagado por defecto y con corte inmediato desde el atajo de emergencia (`stopSignal={emergencySeq}`).
 - **Incluye:** visor local de WASD y clics para stream, mira personalizable (cruz/punto/círculo, color y tamaño, con aviso anticheat), temporizador local, notas rápidas guardadas solo en el PC (`localStorage`) y resaltado sutil del cursor.
 
@@ -297,8 +300,8 @@ Consulta el registro estructurado completo en [CHANGELOG.md](CHANGELOG.md).
 
 Los instaladores oficiales para Windows (`.exe` NSIS) se publican en la sección **Releases** de GitHub (no se almacenan binarios dentro del historial de Git):
 
-- Última versión: **[`Orynth_0.17.0_x64-setup.exe`](https://github.com/Lost365/orynth/releases/download/v0.17.0/Orynth_0.17.0_x64-setup.exe)** · ([Release `v0.17.0`](https://github.com/Lost365/orynth/releases/tag/v0.17.0))
-- Versiones anteriores: **[`v0.16.0`](https://github.com/Lost365/orynth/releases/tag/v0.16.0)** · **[`v0.15.0`](https://github.com/Lost365/orynth/releases/tag/v0.15.0)** · **[`v0.14.3`](https://github.com/Lost365/orynth/releases/tag/v0.14.3)** · **[`v0.14.2`](https://github.com/Lost365/orynth/releases/tag/v0.14.2)** · **[`v0.14.1`](https://github.com/Lost365/orynth/releases/tag/v0.14.1)** · **[`v0.14.0`](https://github.com/Lost365/orynth/releases/tag/v0.14.0)** · **[`v0.13.0`](https://github.com/Lost365/orynth/releases/tag/v0.13.0)** · **[`v0.12.0`](https://github.com/Lost365/orynth/releases/tag/v0.12.0)** · **[`v0.11.0`](https://github.com/Lost365/orynth/releases/tag/v0.11.0)** · **[`v0.10.0`](https://github.com/Lost365/orynth/releases/tag/v0.10.0)** · **[`v0.9.0`](https://github.com/Lost365/orynth/releases/tag/v0.9.0)** · **[`v0.8.0`](https://github.com/Lost365/orynth/releases/tag/v0.8.0)** · **[`v0.7.0`](https://github.com/Lost365/orynth/releases/tag/v0.7.0)** · **[`v0.6.0`](https://github.com/Lost365/orynth/releases/tag/v0.6.0)** · **[`v0.5.0`](https://github.com/Lost365/orynth/releases/tag/v0.5.0)** · **[`v0.3.1`](https://github.com/Lost365/orynth/releases/tag/v0.3.1)** · **[`v0.3.0`](https://github.com/Lost365/orynth/releases/tag/v0.3.0)** · **[`v0.2.0`](https://github.com/Lost365/orynth/releases/tag/v0.2.0)** · **[`v0.1.0` (fuente)](https://github.com/Lost365/orynth/releases/tag/v0.1.0)**
+- Última versión: **[`Orynth_0.18.0_x64-setup.exe`](https://github.com/Lost365/orynth/releases/download/v0.18.0/Orynth_0.18.0_x64-setup.exe)** · ([Release `v0.18.0`](https://github.com/Lost365/orynth/releases/tag/v0.18.0))
+- Versiones anteriores: **[`v0.17.0`](https://github.com/Lost365/orynth/releases/tag/v0.17.0)** · **[`v0.16.0`](https://github.com/Lost365/orynth/releases/tag/v0.16.0)** · **[`v0.15.0`](https://github.com/Lost365/orynth/releases/tag/v0.15.0)** · **[`v0.14.3`](https://github.com/Lost365/orynth/releases/tag/v0.14.3)** · **[`v0.14.2`](https://github.com/Lost365/orynth/releases/tag/v0.14.2)** · **[`v0.14.1`](https://github.com/Lost365/orynth/releases/tag/v0.14.1)** · **[`v0.14.0`](https://github.com/Lost365/orynth/releases/tag/v0.14.0)** · **[`v0.13.0`](https://github.com/Lost365/orynth/releases/tag/v0.13.0)** · **[`v0.12.0`](https://github.com/Lost365/orynth/releases/tag/v0.12.0)** · **[`v0.11.0`](https://github.com/Lost365/orynth/releases/tag/v0.11.0)** · **[`v0.10.0`](https://github.com/Lost365/orynth/releases/tag/v0.10.0)** · **[`v0.9.0`](https://github.com/Lost365/orynth/releases/tag/v0.9.0)** · **[`v0.8.0`](https://github.com/Lost365/orynth/releases/tag/v0.8.0)** · **[`v0.7.0`](https://github.com/Lost365/orynth/releases/tag/v0.7.0)** · **[`v0.6.0`](https://github.com/Lost365/orynth/releases/tag/v0.6.0)** · **[`v0.5.0`](https://github.com/Lost365/orynth/releases/tag/v0.5.0)** · **[`v0.3.1`](https://github.com/Lost365/orynth/releases/tag/v0.3.1)** · **[`v0.3.0`](https://github.com/Lost365/orynth/releases/tag/v0.3.0)** · **[`v0.2.0`](https://github.com/Lost365/orynth/releases/tag/v0.2.0)** · **[`v0.1.0` (fuente)](https://github.com/Lost365/orynth/releases/tag/v0.1.0)**
 
 > **Consejo:** activa *Iniciar con Windows* únicamente desde la versión instalada, no desde `tauri dev`.
 

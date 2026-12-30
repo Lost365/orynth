@@ -5,6 +5,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ---
 
+## [0.18.0] - 2026-12-30
+
+### Added
+- **Phase 4 — Personalization** (`src/PersonalizationPanel.jsx`, `src/App.jsx`): new **Personalizar** tab (and `Ctrl + K` shortcut) with per-profile cursor style preference, optional Wallpaper Engine association per profile, and local per-game notes card.
+
+---
+
 ## [0.17.0] - 2026-12-30
 
 ### Added

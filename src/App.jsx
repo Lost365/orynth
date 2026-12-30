@@ -12,6 +12,7 @@ import CommandPalette from "./CommandPalette.jsx";
 import Diagnostics from "./Diagnostics.jsx";
 import AudioPanel from "./AudioPanel.jsx";
 import ScreenPanel from "./ScreenPanel.jsx";
+import PersonalizationPanel from "./PersonalizationPanel.jsx";
 
 // 3D se carga bajo demanda solo si el usuario elige "Vista: 3D" en Ajustes
 const Keyboard3D = lazy(() => import("./Keyboard3D.jsx"));
@@ -28,7 +29,7 @@ import {
   mouseButtonLabel,
 } from "./actions.js";
 
-const APP_VERSION = "0.17.0";
+const APP_VERSION = "0.18.0";
 
 const DEFAULT_PROFILE_NAMES = [
   "Escritorio",
@@ -994,6 +995,13 @@ export default function App() {
       run: () => selectTopTab("pantalla"),
     },
     {
+      id: "nav-personalization",
+      label: "Ir a Personalización",
+      group: "Navegación",
+      keywords: "cursor wallpaper engine ficha juego",
+      run: () => selectTopTab("personalizacion"),
+    },
+    {
       id: "nav-settings",
       label: "Ir a Ajustes",
       group: "Navegación",
@@ -1408,6 +1416,12 @@ export default function App() {
                 onClick={() => selectTopTab("pantalla")}
               >
                 En pantalla
+              </button>
+              <button
+                className={`topbar-link${tab === "personalizacion" ? " on" : ""}`}
+                onClick={() => selectTopTab("personalizacion")}
+              >
+                Personalizar
               </button>
               <button
                 className={`topbar-link${tab === "ajustes" ? " on" : ""}`}
@@ -2657,6 +2671,11 @@ export default function App() {
 
           {/* Pestaña En pantalla (Fase 3) */}
           {tab === "pantalla" && <ScreenPanel stopSignal={emergencySeq} />}
+
+          {/* Pestaña Personalización (Fase 4) */}
+          {tab === "personalizacion" && (
+            <PersonalizationPanel store={store} games={games} />
+          )}
 
           {/* Pestaña Ajustes */}
           {tab === "ajustes" && (
