@@ -5,6 +5,39 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ---
 
+## [0.7.0] - 2026-12-29
+
+### Added
+- **Safe pointer speed & precision mode** (`src-tauri/src/pointer.rs`): controls Windows pointer speed (`1–20`, `SPI_SETMOUSESPEED`) and *Enhance Pointer Precision* (`SPI_SETMOUSE`) with **no permanent registry writes** (`fWinIni = 0`). Does **not** label it DPI and never sends unverified HID packets (e.g. `1D57:FA55`).
+- **Crash-safe backup & restore**: saves original Windows pointer values to `%APPDATA%\com.orynth.utility\pointer_backup.json` before the first modification; restores originals on clean exit (`Salir` / `RunEvent::Exit`) and automatically recovers on next startup if the previous session crashed.
+- Unit test for `PointerBackup` serialization roundtrip.
+
+### Fixed
+- **3D mouse geometry & callout layout** (`src/Mouse3D.jsx`): fixed inverted winding on the left click paddle (`flipWinding`), added `DoubleSide` on shells/buttons to eliminate backface culling gaps, lowered PTFE skates under the base (`y = 0.002`), and re-centered the default front-top camera (`[-0.32, 3.6, 2.7]`) so callout lines match each side cleanly without crossing.
+
+---
+
+## [0.6.0] - 2026-12-29
+
+### Added
+- **Detailed interactive 3D mouse editor** (`src/Mouse3D.jsx`): sculpted parametric lower chassis, palm shell, independent hinged left/right click paddles with comfort grooves, 24-ribbed scroll wheel with metal hub and accent rings, sculpted wheel-up/down chevrons, side buttons `X1`/`X2`, USB-C port, PTFE skates, `RoomEnvironment` PMREM studio lighting, `OrbitControls`, and 7 clickable SVG-projected callout labels.
+- **Mouse remapping engine** (`src-tauri/src/engine.rs`): `MouseButton`, `mouse_profiles` (shared across app profiles and automatic game switching), `Action::Radial`, `Action::Mouse`, and `held_mouse` tracking so releasing a button after a profile switch releases the exact original action.
+- **Absolute left-click protection**: blocked in UI, rejected in `set_mouse_action`, stripped in `ensure_defaults`, and ignored in `resolve_mouse`.
+- **Non-blocking `WH_MOUSE_LL` hook** (`src-tauri/src/hook.rs`): returns immediately on `WM_MOUSEMOVE`, `WM_LBUTTONDOWN`, and `WM_LBUTTONUP` without locking any mutex; ignores own events (`dwExtraInfo == MARK`); uninstalled together with `WH_KEYBOARD_LL` when a game is paused for anticheat.
+- **`Orynth` action category** (`src/actions.js`): quick assignment for **Abrir rueda de perfiles** and mouse buttons.
+- Explicit UI notice that Windows `WH_MOUSE_LL` hooks apply to all connected mice.
+
+---
+
+## [0.5.0] - 2026-12-29
+
+### Added
+- **`ContainerId` HID grouping & hotplug** (`src-tauri/src/devices.rs`): reads `DEVPKEY_Device_ContainerId`, `DEVPKEY_Device_InstanceId`, `HidD_GetProductString`, and `HidD_GetManufacturerString`; groups composite interfaces under one physical card without merging two identical `VID:PID` devices; filters virtual drivers (`Microsoft Keyboard RID`, `UVHID`, `ROOT\SYSTEM`, `LGHUBDEVICE`); monitors live connect/disconnect via hidden Win32 window (`RIDEV_DEVNOTIFY` / `WM_INPUT_DEVICE_CHANGE`).
+- **Persistent device aliases** (`device_aliases` in `Store`, `set_device_alias` command) to rename generic devices such as `"USB Keyboard"`.
+- **G HUB-style initial "Dispositivos" screen & top bar** (`src/App.jsx`, `src/DevicePreview3D.jsx`): top bar with `Dispositivos`, `Juegos`, `Perfiles`, active profile picker, `Ajustes`, and hook status; device cards with shared-renderer Three.js 3D previews that tilt smoothly on hover and pause when hidden.
+
+---
+
 ## [0.3.1] - 2026-12-29
 
 ### Changed

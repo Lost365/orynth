@@ -1,4 +1,7 @@
-use crate::engine::{Action, Engine, MediaKey, Step};
+use crate::{
+    engine::{Action, Engine, MediaKey, MouseButton, Step},
+    radial,
+};
 use std::{
     ptr::null_mut,
     sync::{
@@ -91,9 +94,80 @@ fn send_media(key: MediaKey, down: bool) {
 
 fn send_fkey(n: u8, down: bool) {
     if (13..=24).contains(&n) {
-        let vk = 0x7C + (n - 13) as u16; // VK_F13..=VK_F24
+        let vk = 0x7C + (n - 13) as u16;
         send_vk(vk, false, down);
     }
+}
+
+fn send_mouse_button(button: MouseButton, down: bool) {
+    let (flags, data) = match button {
+        MouseButton::Left => (
+            if down {
+                MOUSEEVENTF_LEFTDOWN
+            } else {
+                MOUSEEVENTF_LEFTUP
+            },
+            0,
+        ),
+        MouseButton::Right => (
+            if down {
+                MOUSEEVENTF_RIGHTDOWN
+            } else {
+                MOUSEEVENTF_RIGHTUP
+            },
+            0,
+        ),
+        MouseButton::Middle => (
+            if down {
+                MOUSEEVENTF_MIDDLEDOWN
+            } else {
+                MOUSEEVENTF_MIDDLEUP
+            },
+            0,
+        ),
+        MouseButton::X1 => (
+            if down {
+                MOUSEEVENTF_XDOWN
+            } else {
+                MOUSEEVENTF_XUP
+            },
+            1,
+        ),
+        MouseButton::X2 => (
+            if down {
+                MOUSEEVENTF_XDOWN
+            } else {
+                MOUSEEVENTF_XUP
+            },
+            2,
+        ),
+        MouseButton::WheelUp => {
+            if !down {
+                return;
+            }
+            (MOUSEEVENTF_WHEEL, 120u32)
+        }
+        MouseButton::WheelDown => {
+            if !down {
+                return;
+            }
+            (MOUSEEVENTF_WHEEL, (-120i32) as u32)
+        }
+    };
+    let input = INPUT {
+        r#type: INPUT_MOUSE,
+        Anonymous: INPUT_0 {
+            mi: MOUSEINPUT {
+                dx: 0,
+                dy: 0,
+                mouseData: data,
+                dwFlags: flags,
+                time: 0,
+                dwExtraInfo: MARK,
+            },
+        },
+    };
+    unsafe { SendInput(1, &input, std::mem::size_of::<INPUT>() as i32) };
 }
 
 fn play(steps: Vec<Step>) {
@@ -107,7 +181,53 @@ fn play(steps: Vec<Step>) {
     });
 }
 
-unsafe extern "system" fn proc(n: i32, w: WPARAM, l: LPARAM) -> LRESULT {
+fn dispatch_action(action: Action, down: bool, repeat: bool) {
+    match action {
+        Action::Macro { steps } => {
+            if down && !repeat {
+                play(steps);
+            }
+        }
+        Action::Media { key } => send_media(key, down),
+        Action::Fkey { n } => send_fkey(n, down),
+        Action::Mouse { button } => send_mouse_button(button, down),
+        Action::Radial => {
+            if down && !repeat {
+                radial::open_from_hold();
+            } else if !down {
+                radial::release_from_hold();
+            }
+        }
+        a => send_scancodes(&a.codes(), down),
+    }
+}
+
+fn dispatch_impulse(action: Action) {
+    match action {
+        Action::Macro { steps } => play(steps),
+        Action::Media { key } => {
+            send_media(key, true);
+            send_media(key, false);
+        }
+        Action::Fkey { n } => {
+            send_fkey(n, true);
+            send_fkey(n, false);
+        }
+        Action::Mouse { button } => {
+            send_mouse_button(button, true);
+            send_mouse_button(button, false);
+        }
+        Action::Radial => radial::open_from_impulse(),
+        Action::Disabled => {}
+        a => {
+            let codes = a.codes();
+            send_scancodes(&codes, true);
+            send_scancodes(&codes, false);
+        }
+    }
+}
+
+unsafe extern "system" fn kbd_proc(n: i32, w: WPARAM, l: LPARAM) -> LRESULT {
     if n == HC_ACTION as i32 {
         let k = &*(l as *const KBDLLHOOKSTRUCT);
         // scanCode > 0xFF: Ctrl falso que Windows genera con AltGr. No tocarlo.
@@ -122,16 +242,7 @@ unsafe extern "system" fn proc(n: i32, w: WPARAM, l: LPARAM) -> LRESULT {
                 .get()
                 .and_then(|e| e.lock().ok()?.resolve(code, down));
             if let Some((a, repeat)) = action {
-                match a {
-                    Action::Macro { steps } => {
-                        if down && !repeat {
-                            play(steps);
-                        }
-                    }
-                    Action::Media { key } => send_media(key, down),
-                    Action::Fkey { n } => send_fkey(n, down),
-                    a => send_scancodes(&a.codes(), down),
-                }
+                dispatch_action(a, down, repeat);
                 return 1; // bloquea la tecla original
             }
         }
@@ -139,15 +250,97 @@ unsafe extern "system" fn proc(n: i32, w: WPARAM, l: LPARAM) -> LRESULT {
     CallNextHookEx(null_mut(), n, w, l)
 }
 
-unsafe fn install_hook() -> HHOOK {
-    let h = SetWindowsHookExW(WH_KEYBOARD_LL, Some(proc), GetModuleHandleW(null_mut()), 0);
-    if h.is_null() {
-        eprintln!("Orynth: no se pudo instalar el hook de teclado");
-        HOOK_INSTALLED.store(false, Ordering::SeqCst);
-    } else {
-        HOOK_INSTALLED.store(true, Ordering::SeqCst);
+unsafe extern "system" fn mouse_proc(n: i32, w: WPARAM, l: LPARAM) -> LRESULT {
+    if n != HC_ACTION as i32 {
+        return CallNextHookEx(null_mut(), n, w, l);
     }
-    h
+    let msg = w as u32;
+    // Movimiento del puntero: salir inmediatamente sin tocar mutex ni estructuras.
+    if msg == WM_MOUSEMOVE || msg == WM_LBUTTONDOWN || msg == WM_LBUTTONUP {
+        return CallNextHookEx(null_mut(), n, w, l);
+    }
+
+    let m = &*(l as *const MSLLHOOKSTRUCT);
+    // Ignorar eventos inyectados por Orynth.
+    if m.dwExtraInfo == MARK {
+        return CallNextHookEx(null_mut(), n, w, l);
+    }
+
+    let parsed = match msg {
+        WM_RBUTTONDOWN => Some((MouseButton::Right, true, false)),
+        WM_RBUTTONUP => Some((MouseButton::Right, false, false)),
+        WM_MBUTTONDOWN => Some((MouseButton::Middle, true, false)),
+        WM_MBUTTONUP => Some((MouseButton::Middle, false, false)),
+        WM_XBUTTONDOWN => match (m.mouseData >> 16) as u16 {
+            1 => Some((MouseButton::X1, true, false)),
+            2 => Some((MouseButton::X2, true, false)),
+            _ => None,
+        },
+        WM_XBUTTONUP => match (m.mouseData >> 16) as u16 {
+            1 => Some((MouseButton::X1, false, false)),
+            2 => Some((MouseButton::X2, false, false)),
+            _ => None,
+        },
+        WM_MOUSEWHEEL => {
+            let delta = (m.mouseData >> 16) as i16;
+            if delta > 0 {
+                Some((MouseButton::WheelUp, true, true))
+            } else if delta < 0 {
+                Some((MouseButton::WheelDown, true, true))
+            } else {
+                None
+            }
+        }
+        _ => None,
+    };
+
+    if let Some((btn, down, is_impulse)) = parsed {
+        if is_impulse {
+            let action = ENGINE
+                .get()
+                .and_then(|e| e.lock().ok()?.resolve_mouse_impulse(btn));
+            if let Some(a) = action {
+                dispatch_impulse(a);
+                return 1;
+            }
+        } else {
+            let action = ENGINE
+                .get()
+                .and_then(|e| e.lock().ok()?.resolve_mouse(btn, down));
+            if let Some((a, repeat)) = action {
+                dispatch_action(a, down, repeat);
+                return 1;
+            }
+        }
+    }
+
+    CallNextHookEx(null_mut(), n, w, l)
+}
+
+unsafe fn install_hooks() -> (HHOOK, HHOOK) {
+    let hinst = GetModuleHandleW(null_mut());
+    let kbd = SetWindowsHookExW(WH_KEYBOARD_LL, Some(kbd_proc), hinst, 0);
+    let mouse = SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_proc), hinst, 0);
+    if kbd.is_null() {
+        eprintln!("Orynth: no se pudo instalar el hook de teclado");
+    }
+    if mouse.is_null() {
+        eprintln!("Orynth: no se pudo instalar el hook de mouse");
+    }
+    HOOK_INSTALLED.store(!kbd.is_null() || !mouse.is_null(), Ordering::SeqCst);
+    (kbd, mouse)
+}
+
+unsafe fn uninstall_hooks(kbd: &mut HHOOK, mouse: &mut HHOOK) {
+    if !(*kbd).is_null() {
+        UnhookWindowsHookEx(*kbd);
+        *kbd = null_mut();
+    }
+    if !(*mouse).is_null() {
+        UnhookWindowsHookEx(*mouse);
+        *mouse = null_mut();
+    }
+    HOOK_INSTALLED.store(false, Ordering::SeqCst);
 }
 
 pub fn start(engine: Arc<Mutex<Engine>>) {
@@ -156,35 +349,27 @@ pub fn start(engine: Arc<Mutex<Engine>>) {
         let tid = GetCurrentThreadId();
         HOOK_THREAD_ID.store(tid, Ordering::SeqCst);
         let mut msg: MSG = std::mem::zeroed();
-        // Asegurar cola de mensajes antes de recibir WM_ORYN_*
         PeekMessageW(&mut msg, null_mut(), 0, 0, PM_NOREMOVE);
 
-        let mut hook = install_hook();
+        let (mut kbd_hook, mut mouse_hook) = install_hooks();
         while GetMessageW(&mut msg, null_mut(), 0, 0) > 0 {
             match msg.message {
                 WM_ORYN_UNINSTALL => {
-                    if !hook.is_null() {
-                        UnhookWindowsHookEx(hook);
-                        hook = null_mut();
-                    }
-                    HOOK_INSTALLED.store(false, Ordering::SeqCst);
+                    uninstall_hooks(&mut kbd_hook, &mut mouse_hook);
                 }
                 WM_ORYN_INSTALL => {
-                    if hook.is_null() {
-                        hook = install_hook();
+                    if kbd_hook.is_null() && mouse_hook.is_null() {
+                        (kbd_hook, mouse_hook) = install_hooks();
                     }
                 }
                 _ => {}
             }
         }
-        if !hook.is_null() {
-            UnhookWindowsHookEx(hook);
-        }
-        HOOK_INSTALLED.store(false, Ordering::SeqCst);
+        uninstall_hooks(&mut kbd_hook, &mut mouse_hook);
     });
 }
 
-/// Instala o desinstala físicamente el hook `WH_KEYBOARD_LL` (para juegos con anticheat).
+/// Instala o desinstala físicamente los hooks `WH_KEYBOARD_LL` y `WH_MOUSE_LL` (para anticheat).
 pub fn set_installed(installed: bool) {
     let tid = HOOK_THREAD_ID.load(Ordering::SeqCst);
     if tid == 0 {

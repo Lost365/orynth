@@ -4,10 +4,11 @@ mod engine;
 mod games;
 mod hook;
 mod icons;
+mod pointer;
 mod radial;
 mod scan;
 
-use engine::{AutoSwitchState, Engine, Store};
+use engine::{Action, AutoSwitchState, Engine, MouseButton, Store};
 use games::DetectedGame;
 use serde::Serialize;
 use std::{
@@ -307,6 +308,52 @@ fn list_keyboards() -> Vec<String> {
     devices::keyboards()
 }
 
+#[tauri::command]
+fn list_devices() -> Vec<devices::ConnectedDevice> {
+    devices::list_devices()
+}
+
+#[tauri::command]
+fn set_device_alias(app: AppHandle, device_id: String, alias: String) -> Result<Store, String> {
+    mutate_store(&app, |s| s.set_device_alias(&device_id, &alias))
+}
+
+#[tauri::command]
+fn set_mouse_action(
+    app: AppHandle,
+    profile: String,
+    button: MouseButton,
+    action: Option<Action>,
+) -> Result<Store, String> {
+    mutate_store(&app, |s| s.set_mouse_action(&profile, button, action))
+}
+
+#[tauri::command]
+fn get_pointer_state(ptr: State<pointer::SharedPointer>) -> pointer::PointerState {
+    ptr.lock().unwrap().state()
+}
+
+#[tauri::command]
+fn set_pointer_speed(
+    ptr: State<pointer::SharedPointer>,
+    speed: u32,
+) -> Result<pointer::PointerState, String> {
+    ptr.lock().unwrap().set_speed(speed)
+}
+
+#[tauri::command]
+fn set_pointer_precision(
+    ptr: State<pointer::SharedPointer>,
+    enabled: bool,
+) -> Result<pointer::PointerState, String> {
+    ptr.lock().unwrap().set_precision(enabled)
+}
+
+#[tauri::command]
+fn restore_pointer(ptr: State<pointer::SharedPointer>) -> pointer::PointerState {
+    ptr.lock().unwrap().restore()
+}
+
 /// Devuelve el estado anterior.
 #[tauri::command]
 fn set_enabled(app: AppHandle, enabled: bool) -> bool {
@@ -335,7 +382,10 @@ fn show(app: &AppHandle) {
 fn on_menu(app: &AppHandle, id: &str) {
     match id {
         "open" => show(app),
-        "quit" => app.exit(0),
+        "quit" => {
+            pointer::restore_on_exit(app);
+            app.exit(0);
+        }
         "toggle" => {
             let (now_enabled, paused) = {
                 let state = app.state::<Shared>();
@@ -557,6 +607,13 @@ fn main() {
             list_open_windows,
             started_hidden,
             list_keyboards,
+            list_devices,
+            set_device_alias,
+            set_mouse_action,
+            get_pointer_state,
+            set_pointer_speed,
+            set_pointer_precision,
+            restore_pointer,
             set_enabled,
             scan::start_scan,
             scan::stop_scan
@@ -579,13 +636,19 @@ fn main() {
             let auto_state: SharedAuto = Arc::new(Mutex::new(AutoSwitchState::default()));
             let games_cache: SharedGames = Arc::new(Mutex::new(Vec::new()));
             let prompted: SharedPrompted = Arc::new(Mutex::new(HashSet::new()));
+            let ptr_path = pointer::backup_file_path(app.handle())
+                .unwrap_or_else(|_| PathBuf::from("pointer_backup.json"));
+            let ptr_mgr: pointer::SharedPointer =
+                Arc::new(Mutex::new(pointer::PointerManager::init(ptr_path)));
 
             app.manage(engine.clone());
             app.manage(auto_state.clone());
             app.manage(games_cache.clone());
             app.manage(prompted.clone());
+            app.manage(ptr_mgr);
 
             hook::start(engine.clone());
+            devices::start_hotplug_monitor(app.handle().clone());
             radial::start(app.handle().clone(), initial_hotkey);
             start_game_monitor(
                 app.handle().clone(),
@@ -613,6 +676,11 @@ fn main() {
                 }
             }
         })
-        .run(tauri::generate_context!())
-        .expect("error al iniciar Orynth");
+        .build(tauri::generate_context!())
+        .expect("error al iniciar Orynth")
+        .run(|app_handle, event| {
+            if let tauri::RunEvent::Exit = event {
+                pointer::restore_on_exit(app_handle);
+            }
+        });
 }

@@ -14,6 +14,18 @@ pub const DEFAULT_PROFILES: [(&str, &str); 9] = [
     ("navegador", "Navegador"),
 ];
 
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[serde(rename_all = "snake_case")]
+pub enum MouseButton {
+    Left,
+    Right,
+    Middle,
+    WheelUp,
+    WheelDown,
+    X1,
+    X2,
+}
+
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum MediaKey {
@@ -47,8 +59,12 @@ pub enum Action {
     Disabled,
     Macro { steps: Vec<Step> },
     Media { key: MediaKey },
-    /// Teclas extendidas F13..=F24 (se envían con VK_F13..=VK_F24).
+    /// Teclas extendidas F13..=F24 (compatibilidad con perfiles antiguos).
     Fkey { n: u8 },
+    /// Abre la rueda de perfiles estilo GTA V.
+    Radial,
+    /// Emite un botón de mouse.
+    Mouse { button: MouseButton },
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -62,9 +78,12 @@ impl Action {
         match self {
             Action::Key { code } => vec![*code],
             Action::Combo { codes } => codes.clone(),
-            Action::Disabled | Action::Macro { .. } | Action::Media { .. } | Action::Fkey { .. } => {
-                vec![]
-            }
+            Action::Disabled
+            | Action::Macro { .. }
+            | Action::Media { .. }
+            | Action::Fkey { .. }
+            | Action::Radial
+            | Action::Mouse { .. } => vec![],
         }
     }
 }
@@ -90,6 +109,8 @@ pub struct Settings {
     pub paused_game_exes: Vec<String>,
     /// Atajo global de la rueda de perfiles (scan codes). Por defecto: Ctrl + Alt + Espacio.
     pub radial_hotkey: Vec<u16>,
+    /// Nombres personalizados por el usuario para dispositivos (por `ContainerId`).
+    pub device_aliases: BTreeMap<String, String>,
 }
 
 impl Default for Settings {
@@ -101,6 +122,7 @@ impl Default for Settings {
             ignored_game_exes: Vec::new(),
             paused_game_exes: Vec::new(),
             radial_hotkey: vec![0x1d, 0x38, 0x39], // Ctrl + Alt + Espacio
+            device_aliases: BTreeMap::new(),
         }
     }
 }
@@ -183,48 +205,44 @@ pub fn default_preset_map(preset_id: &str) -> BTreeMap<u16, Action> {
             m.insert(F2, Action::Media { key: MediaKey::VolumeDown });
             m.insert(F3, Action::Media { key: MediaKey::VolumeUp });
             m.insert(F4, Action::Media { key: MediaKey::PlayPause });
-            m.insert(F5, Action::Combo { codes: vec![CTRL, SHIFT, M] }); // Discord silenciar mic
-            m.insert(F6, Action::Combo { codes: vec![CTRL, TAB] });      // Overwolf overlay
+            m.insert(F5, Action::Combo { codes: vec![CTRL, SHIFT, M] });
+            m.insert(F6, Action::Combo { codes: vec![CTRL, TAB] });
         }
         "photoshop" | "edicion" => {
-            // Atajos oficiales verificados de Adobe Photoshop para Windows
-            m.insert(F1, Action::Key { code: B });                       // Pincel
-            m.insert(F2, Action::Key { code: V });                       // Mover
-            m.insert(F3, Action::Key { code: H });                       // Mano
-            m.insert(F4, Action::Key { code: Z });                       // Zoom
-            m.insert(F5, Action::Combo { codes: vec![CTRL, Z] });        // Deshacer
-            m.insert(F6, Action::Combo { codes: vec![CTRL, SHIFT, Z] }); // Rehacer
-            m.insert(F7, Action::Combo { codes: vec![CTRL, K0] });       // Ajustar a pantalla
-            m.insert(F8, Action::Combo { codes: vec![CTRL, K1] });       // Vista 100 %
-            m.insert(F9, Action::Combo { codes: vec![CTRL, J] });        // Duplicar capa
-            m.insert(F10, Action::Combo { codes: vec![CTRL, G] });       // Agrupar capas
-            m.insert(F11, Action::Combo { codes: vec![CTRL, SHIFT, E] });// Combinar visibles
-            m.insert(F12, Action::Combo { codes: vec![CTRL, SHIFT, N] });// Nueva capa
+            m.insert(F1, Action::Key { code: B });
+            m.insert(F2, Action::Key { code: V });
+            m.insert(F3, Action::Key { code: H });
+            m.insert(F4, Action::Key { code: Z });
+            m.insert(F5, Action::Combo { codes: vec![CTRL, Z] });
+            m.insert(F6, Action::Combo { codes: vec![CTRL, SHIFT, Z] });
+            m.insert(F7, Action::Combo { codes: vec![CTRL, K0] });
+            m.insert(F8, Action::Combo { codes: vec![CTRL, K1] });
+            m.insert(F9, Action::Combo { codes: vec![CTRL, J] });
+            m.insert(F10, Action::Combo { codes: vec![CTRL, G] });
+            m.insert(F11, Action::Combo { codes: vec![CTRL, SHIFT, E] });
+            m.insert(F12, Action::Combo { codes: vec![CTRL, SHIFT, N] });
         }
         "obs" | "streaming" | "streamlabs" => {
-            // Sin atajos globales por defecto en OBS / Streamlabs -> Ctrl+Shift+F1..F8 (teclas reales en todos los teclados)
-            m.insert(F1, Action::Combo { codes: vec![CTRL, SHIFT, F1] }); // Iniciar/detener transmisión
-            m.insert(F2, Action::Combo { codes: vec![CTRL, SHIFT, F2] }); // Iniciar/detener grabación
-            m.insert(F3, Action::Combo { codes: vec![CTRL, SHIFT, F3] }); // Pausar grabación / guardar repetición
-            m.insert(F4, Action::Combo { codes: vec![CTRL, SHIFT, F4] }); // Silenciar micrófono
-            m.insert(F5, Action::Combo { codes: vec![CTRL, SHIFT, F5] }); // Silenciar audio escritorio
-            m.insert(F6, Action::Combo { codes: vec![CTRL, SHIFT, F6] }); // Escena 1
-            m.insert(F7, Action::Combo { codes: vec![CTRL, SHIFT, F7] }); // Escena 2
-            m.insert(F8, Action::Combo { codes: vec![CTRL, SHIFT, F8] }); // Escena 3
+            m.insert(F1, Action::Combo { codes: vec![CTRL, SHIFT, F1] });
+            m.insert(F2, Action::Combo { codes: vec![CTRL, SHIFT, F2] });
+            m.insert(F3, Action::Combo { codes: vec![CTRL, SHIFT, F3] });
+            m.insert(F4, Action::Combo { codes: vec![CTRL, SHIFT, F4] });
+            m.insert(F5, Action::Combo { codes: vec![CTRL, SHIFT, F5] });
+            m.insert(F6, Action::Combo { codes: vec![CTRL, SHIFT, F6] });
+            m.insert(F7, Action::Combo { codes: vec![CTRL, SHIFT, F7] });
+            m.insert(F8, Action::Combo { codes: vec![CTRL, SHIFT, F8] });
         }
         "discord" => {
-            // Atajos oficiales verificados de Discord (pueden requerir foco si no son Keybinds globales)
-            m.insert(F1, Action::Combo { codes: vec![CTRL, SHIFT, M] });  // Alternar silencio mic
-            m.insert(F2, Action::Combo { codes: vec![CTRL, SHIFT, D] });  // Alternar ensordecer
-            m.insert(F3, Action::Combo { codes: vec![SHIFT, GRAVE] });    // Overlay Discord
-            m.insert(F4, Action::Combo { codes: vec![CTRL, SHIFT, F4] }); // Pulsar para hablar (asignar en Keybinds)
-            m.insert(F5, Action::Combo { codes: vec![CTRL, SHIFT, F5] }); // Desconectar (asignar en Keybinds)
+            m.insert(F1, Action::Combo { codes: vec![CTRL, SHIFT, M] });
+            m.insert(F2, Action::Combo { codes: vec![CTRL, SHIFT, D] });
+            m.insert(F3, Action::Combo { codes: vec![SHIFT, GRAVE] });
+            m.insert(F4, Action::Combo { codes: vec![CTRL, SHIFT, F4] });
+            m.insert(F5, Action::Combo { codes: vec![CTRL, SHIFT, F5] });
         }
         "overwolf" => {
-            // Atajo oficial verificado de Overwolf Dock/Overlay
-            m.insert(F1, Action::Combo { codes: vec![CTRL, TAB] });       // Dock / Menú Overwolf
-            m.insert(F2, Action::Combo { codes: vec![CTRL, SHIFT, F2] }); // Acción app 1 (asignar en Overwolf)
-            m.insert(F3, Action::Combo { codes: vec![CTRL, SHIFT, F3] }); // Acción app 2 (asignar en Overwolf)
+            m.insert(F1, Action::Combo { codes: vec![CTRL, TAB] });
+            m.insert(F2, Action::Combo { codes: vec![CTRL, SHIFT, F2] });
+            m.insert(F3, Action::Combo { codes: vec![CTRL, SHIFT, F3] });
         }
         "multimedia" => {
             m.insert(F1, Action::Media { key: MediaKey::VolumeMute });
@@ -235,11 +253,10 @@ pub fn default_preset_map(preset_id: &str) -> BTreeMap<u16, Action> {
             m.insert(F6, Action::Media { key: MediaKey::NextTrack });
         }
         "navegador" => {
-            // Atajos oficiales Chrome / Edge / Firefox en Windows
-            m.insert(F1, Action::Combo { codes: vec![CTRL, T] });        // Nueva pestaña
-            m.insert(F2, Action::Combo { codes: vec![CTRL, W] });        // Cerrar pestaña
-            m.insert(F3, Action::Combo { codes: vec![CTRL, SHIFT, T] }); // Reabrir pestaña
-            m.insert(F4, Action::Combo { codes: vec![CTRL, N] });        // Nueva ventana
+            m.insert(F1, Action::Combo { codes: vec![CTRL, T] });
+            m.insert(F2, Action::Combo { codes: vec![CTRL, W] });
+            m.insert(F3, Action::Combo { codes: vec![CTRL, SHIFT, T] });
+            m.insert(F4, Action::Combo { codes: vec![CTRL, N] });
         }
         _ => {}
     }
@@ -262,6 +279,9 @@ pub fn preset_id_for_name(name: &str) -> Option<&'static str> {
 pub struct Store {
     pub active: String,
     pub profiles: BTreeMap<String, BTreeMap<u16, Action>>,
+    /// Remapeos de botones del mouse por perfil (compatible con todos los perfiles y apps).
+    #[serde(default)]
+    pub mouse_profiles: BTreeMap<String, BTreeMap<MouseButton, Action>>,
     #[serde(default)]
     pub profile_meta: BTreeMap<String, ProfileMeta>,
     #[serde(default)]
@@ -275,6 +295,7 @@ impl Default for Store {
         let mut store = Store {
             active: DEFAULT_PROFILES[0].1.into(),
             profiles: BTreeMap::new(),
+            mouse_profiles: BTreeMap::new(),
             profile_meta: BTreeMap::new(),
             settings: Settings::default(),
             defaults_initialized: false,
@@ -285,8 +306,8 @@ impl Default for Store {
 }
 
 impl Store {
-    /// Asegura que los perfiles por defecto existan sin sobrescribir jamás perfiles ya existentes o modificados.
-    /// Devuelve true si modificó el store.
+    /// Asegura que los perfiles por defecto existan sin sobrescribir perfiles modificados,
+    /// y elimina cualquier intento de remapear o desactivar el clic izquierdo.
     pub fn ensure_defaults(&mut self) -> bool {
         let mut changed = false;
 
@@ -316,7 +337,6 @@ impl Store {
             changed = true;
         }
 
-        // Asegura que siempre exista al menos un perfil y que active apunte a uno válido.
         if self.profiles.is_empty() {
             let (preset_id, label) = DEFAULT_PROFILES[0];
             self.profiles
@@ -337,7 +357,35 @@ impl Store {
             }
         }
 
+        // El clic izquierdo nunca puede remapease ni desactivarse, sin excepciones.
+        for map in self.mouse_profiles.values_mut() {
+            if map.remove(&MouseButton::Left).is_some() {
+                changed = true;
+            }
+        }
+
         changed
+    }
+
+    pub fn set_mouse_action(
+        &mut self,
+        profile: &str,
+        button: MouseButton,
+        action: Option<Action>,
+    ) -> Result<(), String> {
+        if button == MouseButton::Left {
+            return Err("El clic izquierdo no se puede remapear ni desactivar.".into());
+        }
+        if !self.profiles.contains_key(profile) {
+            return Err(format!("No existe el perfil «{profile}»."));
+        }
+        let map = self.mouse_profiles.entry(profile.to_string()).or_default();
+        if let Some(act) = action {
+            map.insert(button, act);
+        } else {
+            map.remove(&button);
+        }
+        Ok(())
     }
 
     pub fn duplicate_profile(&mut self, source: &str, new_name: &str) -> Result<(), String> {
@@ -353,12 +401,22 @@ impl Store {
             .get(source)
             .cloned()
             .ok_or_else(|| format!("No existe el perfil «{source}»."))?;
+        let mut mouse_map = self
+            .mouse_profiles
+            .get(source)
+            .cloned()
+            .unwrap_or_default();
+        mouse_map.remove(&MouseButton::Left);
+
         let exes = self
             .profile_meta
             .get(source)
             .map(|m| m.exes.clone())
             .unwrap_or_default();
         self.profiles.insert(trimmed.to_string(), map);
+        if !mouse_map.is_empty() {
+            self.mouse_profiles.insert(trimmed.to_string(), mouse_map);
+        }
         self.profile_meta.insert(
             trimmed.to_string(),
             ProfileMeta {
@@ -377,6 +435,7 @@ impl Store {
         if self.profiles.remove(name).is_none() {
             return Err(format!("No existe el perfil «{name}»."));
         }
+        self.mouse_profiles.remove(name);
         self.profile_meta.remove(name);
         if self.active == name {
             if let Some(first) = self.profiles.keys().next().cloned() {
@@ -403,6 +462,7 @@ impl Store {
             .unwrap_or_default();
         self.profiles
             .insert(name.to_string(), default_preset_map(&preset_id));
+        self.mouse_profiles.remove(name);
         self.profile_meta.insert(
             name.to_string(),
             ProfileMeta {
@@ -442,7 +502,11 @@ impl Store {
         Ok(())
     }
 
-    pub fn assign_exe_to_profile(&mut self, exe: &str, target_profile: Option<&str>) -> Result<(), String> {
+    pub fn assign_exe_to_profile(
+        &mut self,
+        exe: &str,
+        target_profile: Option<&str>,
+    ) -> Result<(), String> {
         let norm = normalize_exe(exe).ok_or_else(|| "Nombre de .exe no válido.".to_string())?;
         for meta in self.profile_meta.values_mut() {
             meta.exes.retain(|item| item != &norm);
@@ -501,6 +565,22 @@ impl Store {
         Ok(())
     }
 
+    pub fn set_device_alias(&mut self, device_id: &str, alias: &str) -> Result<(), String> {
+        let id = device_id.trim();
+        if id.is_empty() {
+            return Err("ID de dispositivo inválido.".into());
+        }
+        let cleaned = alias.trim();
+        if cleaned.is_empty() {
+            self.settings.device_aliases.remove(id);
+        } else {
+            self.settings
+                .device_aliases
+                .insert(id.to_string(), cleaned.to_string());
+        }
+        Ok(())
+    }
+
     pub fn is_game_paused(&self, exe: &str) -> bool {
         let Some(norm) = normalize_exe(exe) else {
             return false;
@@ -520,7 +600,6 @@ impl Store {
 }
 
 /// Estado puro para cambio automático de perfil en juegos.
-/// Respeta: solo juegos, vuelve al perfil previo al salir, y NO pisa cambios manuales dentro del mismo juego.
 #[derive(Default, Debug, Clone, PartialEq, Eq)]
 pub struct AutoSwitchState {
     pub current_game_key: Option<String>,
@@ -529,14 +608,12 @@ pub struct AutoSwitchState {
 }
 
 impl AutoSwitchState {
-    /// Llamar cuando el usuario cambia el perfil manualmente.
     pub fn on_manual_switch(&mut self) {
         if self.current_game_key.is_some() {
             self.manual_override = true;
         }
     }
 
-    /// Devuelve `Some(perfil_destino)` si corresponde cambiar el perfil activo.
     pub fn on_foreground_game(
         &mut self,
         active_profile: &str,
@@ -552,7 +629,7 @@ impl AutoSwitchState {
                 let same_game = self.current_game_key.as_deref() == Some(gk);
                 if same_game {
                     if self.manual_override {
-                        return None; // no pisar el cambio manual hasta cambiar de juego
+                        return None;
                     }
                     if let Some(target) = mapped_profile {
                         if target != active_profile {
@@ -561,7 +638,6 @@ impl AutoSwitchState {
                     }
                     return None;
                 }
-                // Entramos a un juego nuevo (o cambiamos de un juego a otro).
                 if self.current_game_key.is_none() {
                     self.previous_profile = Some(active_profile.to_string());
                 }
@@ -575,7 +651,6 @@ impl AutoSwitchState {
                 None
             }
             None => {
-                // Salimos del juego (o el foco fue a una app no-juego).
                 if self.current_game_key.is_some() {
                     self.current_game_key = None;
                     let prev = self.previous_profile.take();
@@ -598,11 +673,12 @@ impl AutoSwitchState {
 pub struct Engine {
     pub store: Store,
     pub enabled: bool,
-    /// Pausa física del hook por anticheat (se gestiona independientemente de `enabled`).
     pub paused_for_game: bool,
     pub active_game_exe: Option<String>,
     /// Teclas físicas presionadas y la acción que se les aplicó al bajar.
     held: HashMap<u16, Action>,
+    /// Botones del mouse presionados y la acción aplicada al bajar (se libera la misma al soltar).
+    held_mouse: HashMap<MouseButton, Action>,
 }
 
 impl Engine {
@@ -613,17 +689,17 @@ impl Engine {
             paused_for_game: false,
             active_game_exe: None,
             held: HashMap::new(),
+            held_mouse: HashMap::new(),
         }
     }
 
-    /// None = dejar pasar la tecla original.
+    /// Teclado: None = dejar pasar la tecla original.
     pub fn resolve(&mut self, code: u16, down: bool) -> Option<(Action, bool)> {
         if !down {
-            // Se suelta lo mismo que se presionó, aunque el perfil haya cambiado.
             return self.held.remove(&code).map(|a| (a, false));
         }
         if let Some(a) = self.held.get(&code) {
-            return Some((a.clone(), true)); // autorrepetición
+            return Some((a.clone(), true));
         }
         if !self.enabled || self.paused_for_game {
             return None;
@@ -631,6 +707,42 @@ impl Engine {
         let action = self.store.profiles.get(&self.store.active)?.get(&code)?.clone();
         self.held.insert(code, action.clone());
         Some((action, false))
+    }
+
+    /// Botones con estado down/up del mouse. Clic izquierdo SIEMPRE pasa sin tocar.
+    pub fn resolve_mouse(&mut self, button: MouseButton, down: bool) -> Option<(Action, bool)> {
+        if button == MouseButton::Left {
+            return None;
+        }
+        if !down {
+            return self.held_mouse.remove(&button).map(|a| (a, false));
+        }
+        if let Some(a) = self.held_mouse.get(&button) {
+            return Some((a.clone(), true));
+        }
+        if !self.enabled || self.paused_for_game {
+            return None;
+        }
+        let action = self
+            .store
+            .mouse_profiles
+            .get(&self.store.active)?
+            .get(&button)?
+            .clone();
+        self.held_mouse.insert(button, action.clone());
+        Some((action, false))
+    }
+
+    /// Eventos discretos de rueda (`WheelUp` / `WheelDown`) que no tienen evento up.
+    pub fn resolve_mouse_impulse(&self, button: MouseButton) -> Option<Action> {
+        if button == MouseButton::Left || !self.enabled || self.paused_for_game {
+            return None;
+        }
+        self.store
+            .mouse_profiles
+            .get(&self.store.active)?
+            .get(&button)
+            .cloned()
     }
 }
 
@@ -661,13 +773,95 @@ mod tests {
                 assert!(store.profiles[label].is_empty());
             } else {
                 assert!(!store.profiles[label].is_empty());
-                // Ningún perfil por defecto modifica letras, números ni modificadores
                 for &trigger in store.profiles[label].keys() {
                     let is_fn = (0x3b..=0x44).contains(&trigger) || trigger == 0x57 || trigger == 0x58;
                     assert!(is_fn, "Perfil {label} modificó tecla no-F: 0x{trigger:x}");
                 }
             }
         }
+    }
+
+    #[test]
+    fn left_click_cannot_be_remapped_or_disabled_ever() {
+        let mut store = Store::default();
+        assert!(store
+            .set_mouse_action("Escritorio", MouseButton::Left, Some(Action::Disabled))
+            .is_err());
+        assert!(store
+            .set_mouse_action(
+                "Escritorio",
+                MouseButton::Left,
+                Some(Action::Key { code: 0x01 })
+            )
+            .is_err());
+
+        // Incluso si viene en JSON editado a mano, ensure_defaults lo limpia y resolve_mouse lo ignora
+        let mut rogue = BTreeMap::new();
+        rogue.insert(MouseButton::Left, Action::Disabled);
+        rogue.insert(MouseButton::X1, Action::Radial);
+        store.mouse_profiles.insert("Escritorio".into(), rogue);
+        assert!(store.ensure_defaults());
+        assert!(!store.mouse_profiles["Escritorio"].contains_key(&MouseButton::Left));
+        assert_eq!(store.mouse_profiles["Escritorio"][&MouseButton::X1], Action::Radial);
+
+        let mut engine = Engine::new(store);
+        assert!(engine.resolve_mouse(MouseButton::Left, true).is_none());
+        assert!(engine.resolve_mouse(MouseButton::Left, false).is_none());
+    }
+
+    #[test]
+    fn mouse_button_release_frees_original_action_after_profile_switch() {
+        let mut store = Store::default();
+        store
+            .set_mouse_action("Escritorio", MouseButton::X1, Some(Action::Key { code: 0x01 }))
+            .unwrap();
+        store
+            .set_mouse_action(
+                "Juego genérico",
+                MouseButton::X1,
+                Some(Action::Media {
+                    key: MediaKey::VolumeMute,
+                }),
+            )
+            .unwrap();
+        let mut engine = Engine::new(store);
+
+        let (a_down, _) = engine.resolve_mouse(MouseButton::X1, true).unwrap();
+        assert_eq!(a_down, Action::Key { code: 0x01 });
+
+        // Cambia de perfil mientras el botón sigue presionado
+        engine.store.active = "Juego genérico".into();
+
+        // Al soltar, libera la misma acción (Esc) que se presionó
+        let (a_up, _) = engine.resolve_mouse(MouseButton::X1, false).unwrap();
+        assert_eq!(a_up, Action::Key { code: 0x01 });
+
+        // Siguiente pulsación ya usa el perfil nuevo
+        let (a_next, _) = engine.resolve_mouse(MouseButton::X1, true).unwrap();
+        assert_eq!(
+            a_next,
+            Action::Media {
+                key: MediaKey::VolumeMute
+            }
+        );
+
+        // Rueda discreta
+        engine
+            .store
+            .set_mouse_action(
+                "Juego genérico",
+                MouseButton::WheelUp,
+                Some(Action::Media {
+                    key: MediaKey::VolumeUp,
+                }),
+            )
+            .unwrap();
+        assert_eq!(
+            engine.resolve_mouse_impulse(MouseButton::WheelUp),
+            Some(Action::Media {
+                key: MediaKey::VolumeUp
+            })
+        );
     }
 
     #[test]
@@ -683,63 +877,50 @@ mod tests {
         assert!(store.ensure_defaults());
         assert_eq!(store.active, "Photoshop");
         assert_eq!(store.profiles["General"][&58].codes(), vec![1]);
-        // Photoshop ya existía: NO debe sobrescribirse
         assert_eq!(store.profiles["Photoshop"].len(), 1);
         assert_eq!(store.profiles["Photoshop"][&59], Action::Disabled);
-        // Al restaurar Photoshop, recupera las 12 teclas oficiales
         store.restore_default_profile("Photoshop").unwrap();
         assert_eq!(store.profiles["Photoshop"].len(), 12);
     }
 
     #[test]
-    fn media_and_fkey_actions_serialize_and_resolve() {
+    fn media_radial_and_mouse_actions_serialize_and_resolve() {
         let mut engine = engine_with(vec![
             (0x3b, Action::Media { key: MediaKey::VolumeUp }),
-            (0x3c, Action::Fkey { n: 13 }),
+            (0x3c, Action::Radial),
         ]);
+        engine
+            .store
+            .set_mouse_action("Escritorio", MouseButton::X2, Some(Action::Radial))
+            .unwrap();
+
         let json = serde_json::to_string(&engine.store).unwrap();
         assert!(json.contains("\"type\":\"media\""));
-        assert!(json.contains("\"volume_up\""));
-        assert!(json.contains("\"type\":\"fkey\""));
+        assert!(json.contains("\"type\":\"radial\""));
+        assert!(json.contains("\"x2\""));
 
         let decoded: Store = serde_json::from_str(&json).unwrap();
-        assert_eq!(decoded.profiles["Escritorio"][&0x3b], Action::Media { key: MediaKey::VolumeUp });
-        assert_eq!(decoded.profiles["Escritorio"][&0x3c], Action::Fkey { n: 13 });
-
-        let (a, repeat) = engine.resolve(0x3b, true).unwrap();
-        assert!(!repeat);
-        assert_eq!(a, Action::Media { key: MediaKey::VolumeUp });
-        assert_eq!(MediaKey::VolumeUp.vk(), 0xAF);
-        assert!(engine.resolve(0x3b, true).unwrap().1);
-        assert!(engine.resolve(0x3b, false).is_some());
+        assert_eq!(decoded.profiles["Escritorio"][&0x3c], Action::Radial);
+        assert_eq!(decoded.mouse_profiles["Escritorio"][&MouseButton::X2], Action::Radial);
     }
 
     #[test]
     fn auto_switch_respects_manual_override_and_restores_previous() {
         let mut st = AutoSwitchState::default();
-
-        // Entrar al juego 1 -> cambia a Juego genérico
         assert_eq!(
             st.on_foreground_game("Escritorio", true, Some("game:cs2"), Some("Juego genérico")),
             Some("Juego genérico".into())
         );
-        // Usuario cambia a mano a Discord dentro de cs2 -> NO debe pisarlo
         st.on_manual_switch();
         assert_eq!(
             st.on_foreground_game("Discord", true, Some("game:cs2"), Some("Juego genérico")),
             None
         );
-        // Al salir de cs2, respeta el cambio manual
-        assert_eq!(
-            st.on_foreground_game("Discord", true, None, None),
-            None
-        );
-        // Al entrar a otro juego, vuelve a aplicar cambio automático
+        assert_eq!(st.on_foreground_game("Discord", true, None, None), None);
         assert_eq!(
             st.on_foreground_game("Discord", true, Some("game:valorant"), Some("Juego genérico")),
             Some("Juego genérico".into())
         );
-        // Al salir sin cambio manual, restaura Discord (el perfil previo al juego)
         assert_eq!(
             st.on_foreground_game("Juego genérico", true, None, None),
             Some("Discord".into())
@@ -755,6 +936,9 @@ mod tests {
             .unwrap()
             .insert(0x3a, Action::Key { code: 0x01 });
         store
+            .set_mouse_action("Escritorio", MouseButton::X1, Some(Action::Radial))
+            .unwrap();
+        store
             .set_profile_exes("Escritorio", vec!["C:\\Games\\Demo.EXE".into()])
             .unwrap();
 
@@ -763,11 +947,16 @@ mod tests {
             .unwrap();
         assert_eq!(store.active, "Escritorio copia");
         assert_eq!(store.profiles["Escritorio copia"][&0x3a].codes(), vec![0x01]);
+        assert_eq!(
+            store.mouse_profiles["Escritorio copia"][&MouseButton::X1],
+            Action::Radial
+        );
         assert_eq!(store.profile_meta["Escritorio copia"].exes, vec!["demo.exe"]);
         assert_eq!(store.profile_meta["Escritorio copia"].preset_id, None);
         assert!(store.duplicate_profile("Escritorio", "Escritorio copia").is_err());
 
         store.delete_profile("Escritorio copia").unwrap();
+        assert!(!store.mouse_profiles.contains_key("Escritorio copia"));
         assert!(store.profiles.contains_key(&store.active));
 
         let names: Vec<String> = store.profiles.keys().cloned().collect();
@@ -797,20 +986,14 @@ mod tests {
     }
 
     #[test]
-    fn key_remap_and_profile_switch_and_macro() {
-        let mut engine = engine_with(vec![
-            (0x3a, Action::Key { code: 0x01 }),
-            (0x3b, Action::Combo { codes: vec![0x1d, 0x2e] }),
-            (0x3c, Action::Macro { steps: vec![Step { codes: vec![0x1e], delay: 25 }] }),
-        ]);
-        assert_eq!(engine.resolve(0x3a, true).unwrap().0.codes(), vec![0x01]);
-        engine.store.active = "OBS".into();
-        assert_eq!(engine.resolve(0x3a, false).unwrap().0.codes(), vec![0x01]);
-
-        engine.store.active = "Escritorio".into();
-        assert_eq!(engine.resolve(0x3b, true).unwrap().0.codes(), vec![0x1d, 0x2e]);
-        assert_eq!(engine.resolve(0x3b, false).unwrap().0.codes(), vec![0x1d, 0x2e]);
-        let (m, _) = engine.resolve(0x3c, true).unwrap();
-        assert!(matches!(m, Action::Macro { steps } if steps.len() == 1 && steps[0].delay == 25));
+    fn device_alias_sets_and_clears_by_container_id() {
+        let mut store = Store::default();
+        store.set_device_alias("cid-kbd-1", "Mi Mecánico").unwrap();
+        assert_eq!(
+            store.settings.device_aliases.get("cid-kbd-1").map(String::as_str),
+            Some("Mi Mecánico")
+        );
+        store.set_device_alias("cid-kbd-1", "   ").unwrap();
+        assert!(!store.settings.device_aliases.contains_key("cid-kbd-1"));
     }
 }

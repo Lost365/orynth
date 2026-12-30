@@ -4,7 +4,7 @@
   <h3>Utilidad de código abierto para remapear teclados en Windows con interfaz 3D, detección automática de juegos y selector radial.</h3>
 
   <p>
-    <img src="https://img.shields.io/badge/versi%C3%B3n-0.3.1-7a3aea?style=flat-square" alt="Versión 0.3.1" />
+    <img src="https://img.shields.io/badge/versi%C3%B3n-0.7.0-7a3aea?style=flat-square" alt="Versión 0.7.0" />
     <img src="https://img.shields.io/badge/licencia-MIT%20(Open%20Source)-4ad08a?style=flat-square" alt="Licencia MIT" />
     <img src="https://img.shields.io/badge/plataforma-Windows%2010%2F11%20x64-1a1a22?style=flat-square" alt="Windows 10/11 x64" />
     <img src="https://img.shields.io/badge/Tauri-2-24C8DB?style=flat-square" alt="Tauri 2" />
@@ -28,6 +28,9 @@ La rama `main` está protegida en GitHub: ningún cambio se integra ni modifica 
 
 ## Características principales
 
+- **Pantalla inicial «Dispositivos» y barra superior estilo G HUB:** tarjetas por cada teclado y mouse físico agrupadas por `ContainerId` real (sin fusionar dos dispositivos con el mismo `VID:PID`), nombre real HID con opción de renombrar alias, actualización en vivo (`WM_INPUT_DEVICE_CHANGE` / `RIDEV_DEVNOTIFY`) y vistas previas 3D en Three.js.
+- **Editor 3D detallado del mouse y remapeo `WH_MOUSE_LL`:** carcasa esculpida paramétricamente con palas independientes con bisagra, rueda ranurada de 24 relieves, iluminación de estudio (`RoomEnvironment` PMREM), órbita libre (`OrbitControls`) y 7 etiquetas con líneas guía proyectadas hacia cada botón. Reasignación no bloqueante (`WM_MOUSEMOVE` sin mutex), protección absoluta del clic izquierdo, liberación consistente tras cambio de perfil (`held_mouse`) y soporte para abrir la rueda de perfiles (`Action::Radial`).
+- **Control seguro de puntero (sin comandos HID a ciegas):** velocidad del puntero (`1–20`) y **Modo precisión** vía `SystemParametersInfoW` con `fWinIni = 0` (no permanente), respaldo automático en disco (`pointer_backup.json`) antes del primer cambio, restauración al salir y recuperación automática tras cierres inesperados. No etiqueta como DPI ningún mouse sin protocolo comprobado.
 - **Teclado interactivo 3D (Three.js):** keycaps redondeados y biselados (`ExtrudeGeometry`), sombras suaves (`PCFSoftShadowMap`), iluminación de estudio con `ACESFilmicToneMapping`, inclinación amortiguada con el ratón, elevación en *hover* y hundimiento tanto al hacer clic como al pulsar la tecla física (solo con ventana enfocada y fuera de campos editables). Renderiza bajo demanda y se pausa cuando la ventana está oculta. Incluye *fallback* 2D automático si WebGL no está disponible.
 - **Estética Obsidian Glass:** negro profundo (`#08080b` / `#0a0a0a`), acento único `#7a3aea`, tipografías **Figtree** y **Barlow Semi Condensed** empaquetadas localmente con `@fontsource`, efecto glass sutil en la app y cristal ahumado completo en el selector circular.
 - **9 perfiles listos para usar** (solo remapean `F1–F12`, sin alterar letras, números ni modificadores): `Escritorio`, `Juego genérico`, `Photoshop`, `OBS`, `Streamlabs`, `Discord`, `Overwolf`, `Multimedia` y `Navegador`.
@@ -154,7 +157,24 @@ Todos los perfiles usan exclusivamente teclas `F1–F12` como disparadores:
 
 Consulta el registro estructurado completo en [CHANGELOG.md](CHANGELOG.md).
 
-### v0.3.1 — `2026-12-29` *(Última)*
+### v0.7.0 — `2026-12-29` *(Última)*
+- **Control seguro del puntero (`src-tauri/src/pointer.rs`):** ajusta la velocidad (`1–20`, `SPI_SETMOUSESPEED`) y el *modo precisión* (`SPI_SETMOUSE`) siempre con `fWinIni = 0` para no escribir cambios permanentes en el registro de Windows. Antes del primer cambio guarda los valores originales en `%APPDATA%\com.orynth.utility\pointer_backup.json`, los restaura al cerrar (`Salir` / `RunEvent::Exit`) y los recupera automáticamente en el siguiente arranque si la sesión anterior se cerró mal.
+- **Sin comandos HID a ciegas:** ningún mouse sin protocolo DPI comprobado (incluido `1D57:FA55`) recibe paquetes HID ni se etiqueta como "DPI".
+- **Fix del modelo 3D del mouse (`src/Mouse3D.jsx`):** corregido el orden de triángulos (`flipWinding`) en la pala del clic izquierdo, `DoubleSide` en carcasas y botones, patines PTFE bajados bajo la base (`y = 0.002`) y cámara frontal-superior (`[-0.32, 3.6, 2.7]`) para alinear las líneas guía sin cruces.
+- **Pruebas:** `cargo test` ampliado a 14 pruebas unitarias.
+
+### v0.6.0 — `2026-12-29`
+- **Mouse 3D detallado (`src/Mouse3D.jsx`):** malla lofted paramétrica para chasis inferior y palma, palas independientes con bisagra y canal ergonómico, rueda de 24 ranuras con tapas metálicas y aros de acento, marcadores esculpidos para rueda arriba/abajo, botones laterales `X1`/`X2`, puerto USB-C frontal, patines PTFE, iluminación de estudio con `PMREMGenerator` + `RoomEnvironment`, `OrbitControls` y 7 callouts proyectados en SVG.
+- **Motor de mouse (`src-tauri/src/engine.rs`):** `MouseButton`, `mouse_profiles` compartidos con perfiles y cambio automático por juego, `Action::Radial`, `Action::Mouse` y `held_mouse` (libera la misma acción presionada aunque cambie el perfil). Protección absoluta del clic izquierdo en UI, comando IPC, `ensure_defaults` y `resolve_mouse`.
+- **Hook `WH_MOUSE_LL` no bloqueante (`src-tauri/src/hook.rs`):** salida inmediata en `WM_MOUSEMOVE`, `WM_LBUTTONDOWN` y `WM_LBUTTONUP` sin tomar el mutex; ignora eventos propios (`dwExtraInfo == MARK`); se desinstala junto con `WH_KEYBOARD_LL` al pausar un juego por anticheat.
+- **Catálogo `Orynth` (`src/actions.js`):** opción **Abrir rueda de perfiles** y botones del mouse. Aviso explícito en el editor de que `WH_MOUSE_LL` se aplica a todos los mouse conectados.
+
+### v0.5.0 — `2026-12-29`
+- **Agrupación HID por `ContainerId` y hotplug (`src-tauri/src/devices.rs`):** consulta `CM_Get_Device_Interface_PropertyW` (`DEVPKEY_Device_ContainerId`, `DEVPKEY_Device_InstanceId`), `HidD_GetProductString` y `HidD_GetManufacturerString`; agrupa interfaces de un mismo dispositivo físico sin fusionar dos dispositivos con igual `VID:PID`; filtra drivers virtuales (`Microsoft Keyboard RID`, `UVHID`, `ROOT\SYSTEM`, `LGHUBDEVICE`); escucha `WM_INPUT_DEVICE_CHANGE` en ventana oculta (`OrynthHotplugWnd`) y emite `"devices-changed"`.
+- **Alias persistentes:** `device_aliases` en `Settings` y comando `set_device_alias` para renombrar dispositivos genéricos.
+- **Pantalla «Dispositivos» y barra superior (`src/App.jsx`, `src/DevicePreview3D.jsx`):** navegación superior (`Dispositivos`, `Juegos`, `Perfiles`, selector de perfil activo, `Ajustes`), tarjetas con miniatura 3D compartida en Three.js (giro suave en hover y pausa en segundo plano) y transición al editor.
+
+### v0.3.1 — `2026-12-29`
 - **Sustitución de `F13–F24` por combinaciones estándar:** `default_preset_map()` en `src-tauri/src/engine.rs`, `ACTION_CATEGORIES` / `APP_SHORTCUT_GUIDES` en `src/actions.js` y la UI de `src/App.jsx` migran OBS, Streamlabs y Streaming (`F1–F8` → `Ctrl+Shift+F1..F8`), Discord (`F4`–`F5`) y Overwolf (`F2`–`F3`) a teclas presentes en teclados estándar. `Action::Fkey` (`VK_F13..VK_F24`) permanece implementado para compatibilidad con perfiles ya guardados.
 - **Centrado por monitor de la rueda radial:** `src-tauri/src/radial.rs` introduce `active_monitor_center()` (`MonitorFromPoint` + `GetMonitorInfoW`) para posicionar la ventana `480×480` exactamente en el centro de la pantalla donde está el cursor, independientemente de configuraciones multimonitor.
 - **Transparencia absoluta y cristal ahumado:** `index.html` y `src/main.jsx` aplican la clase `is-radial` y `background: transparent` antes del primer render cuando `?view=radial`, eliminando esquinas oscuras en WebView2. `src/RadialOverlay.jsx` reemplaza el fondo plano por un disco circular `.radial-glass-disc` (`backdrop-filter: blur(22px) saturate(150%)`) con gradientes SVG translúcidos (`radialPurpleGlass`, `radialDarkGlass`, `radialInnerGlow`).
@@ -192,8 +212,8 @@ Consulta el registro estructurado completo en [CHANGELOG.md](CHANGELOG.md).
 
 Los instaladores oficiales para Windows (`.exe` NSIS) se publican en la sección **Releases** de GitHub (no se almacenan binarios dentro del historial de Git):
 
-- Última versión: **[`Orynth_0.3.1_x64-setup.exe`](https://github.com/Lost365/orynth/releases/tag/v0.3.1)**
-- Versiones anteriores: **[`v0.3.0`](https://github.com/Lost365/orynth/releases/tag/v0.3.0)** · **[`v0.2.0`](https://github.com/Lost365/orynth/releases/tag/v0.2.0)** · **[`v0.1.0` (fuente)](https://github.com/Lost365/orynth/releases/tag/v0.1.0)**
+- Última versión: **[`Orynth_0.7.0_x64-setup.exe`](https://github.com/Lost365/orynth/releases/tag/v0.7.0)**
+- Versiones anteriores: **[`v0.6.0`](https://github.com/Lost365/orynth/releases/tag/v0.6.0)** · **[`v0.5.0`](https://github.com/Lost365/orynth/releases/tag/v0.5.0)** · **[`v0.3.1`](https://github.com/Lost365/orynth/releases/tag/v0.3.1)** · **[`v0.3.0`](https://github.com/Lost365/orynth/releases/tag/v0.3.0)** · **[`v0.2.0`](https://github.com/Lost365/orynth/releases/tag/v0.2.0)** · **[`v0.1.0` (fuente)](https://github.com/Lost365/orynth/releases/tag/v0.1.0)**
 
 > **Consejo:** activa *Iniciar con Windows* únicamente desde la versión instalada, no desde `tauri dev`.
 
@@ -244,23 +264,26 @@ orynth/
 │   ├── actions.js            # Catálogo por categorías, etiquetas y guías de atajos
 │   ├── App.jsx               # Interfaz principal (3 columnas, Juegos y Ajustes)
 │   ├── detect.js             # Reducción a 1280 px, timeout 20 s y control del worker
+│   ├── DevicePreview3D.jsx   # Miniaturas 3D compartidas para tarjetas de Dispositivos
 │   ├── Keyboard3D.jsx        # Teclado interactivo 3D con Three.js
 │   ├── layout.js             # Mapa de scan codes TKL / extendidos / numéricos
 │   ├── main.jsx              # Entrada principal y enrutado ?view=radial
+│   ├── Mouse3D.jsx           # Mouse 3D paramétrico con OrbitControls y líneas guía
 │   ├── RadialOverlay.jsx     # Selector circular estilo GTA V (glass)
 │   ├── Scanner.jsx           # Flujo QR, carga de foto y editor manual de cajas
 │   ├── Splash.jsx            # Pantalla de inicio animada
 │   └── styles.css            # Diseño Obsidian Glass, tipografías y animaciones
 └── src-tauri/
     ├── src/
-    │   ├── devices.rs        # Detección Raw Input de teclados USB (VID:PID)
-    │   ├── engine.rs         # Lógica pura de perfiles, remapeos, Media y AutoSwitch
+    │   ├── devices.rs        # Detección HID por ContainerId + hotplug en vivo
+    │   ├── engine.rs         # Lógica pura de perfiles, mouse, Media, Radial y AutoSwitch
     │   ├── games.rs          # Detección de 8 launchers y monitor de ventana activa
-    │   ├── hook.rs           # WH_KEYBOARD_LL + SendInput con pausa física del hook
+    │   ├── hook.rs           # WH_KEYBOARD_LL + WH_MOUSE_LL no bloqueantes + SendInput
     │   ├── icons.rs          # Extracción nativa de iconos .exe + encoder PNG RGBA
     │   ├── main.rs           # Bandeja, persistencia, comandos IPC y orquestación
     │   ├── phone.html        # Página móvil temporal para captura por QR
-    │   ├── radial.rs         # Atajo global RegisterHotKey y posicionado no-activante
+    │   ├── pointer.rs        # Velocidad/precisión temporal con respaldo en disco
+    │   ├── radial.rs         # Atajo global RegisterHotKey y apertura desde mouse/teclado
     │   └── scan.rs           # Servidor LAN temporal de un solo uso y código QR
     ├── Cargo.toml
     └── tauri.conf.json

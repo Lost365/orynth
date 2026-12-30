@@ -1,5 +1,5 @@
-//! Selector circular de perfiles mediante `RegisterHotKey` (independiente del hook de teclado).
-//! No roba el foco al juego (`SW_SHOWNOACTIVATE`) y detecta soltar la tecla y `Esc` con `GetAsyncKeyState`.
+//! Selector circular de perfiles mediante `RegisterHotKey` (independiente del hook)
+//! y apertura por botón/tecla (`Action::Radial`). No roba el foco al juego (`SW_SHOWNOACTIVATE`).
 use serde::Serialize;
 use std::{
     ptr::null_mut,
@@ -18,7 +18,7 @@ use windows_sys::Win32::{
     UI::{
         Input::KeyboardAndMouse::{
             GetAsyncKeyState, MapVirtualKeyW, RegisterHotKey, UnregisterHotKey, MAPVK_VSC_TO_VK_EX,
-            MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, MOD_WIN, VK_ESCAPE,
+            MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, MOD_WIN, VK_ESCAPE, VK_LBUTTON,
         },
         WindowsAndMessaging::{
             GetCursorPos, GetMessageW, PeekMessageW, PostThreadMessageW, ShowWindow, MSG,
@@ -29,9 +29,14 @@ use windows_sys::Win32::{
 
 const HOTKEY_ID: i32 = 0x4F52;
 const WM_ORYN_REBIND: u32 = WM_APP + 21;
+const WM_ORYN_OPEN_HOLD: u32 = WM_APP + 22;
+const WM_ORYN_OPEN_IMPULSE: u32 = WM_APP + 23;
 
 static THREAD_ID: AtomicU32 = AtomicU32::new(0);
 static ACTIVE_OPEN: AtomicBool = AtomicBool::new(false);
+static HOLD_TRIGGER_DOWN: AtomicBool = AtomicBool::new(false);
+static IMPULSE_CONFIRM: AtomicBool = AtomicBool::new(false);
+static IMPULSE_CANCEL: AtomicBool = AtomicBool::new(false);
 static PENDING_HOTKEY: OnceLock<Mutex<Vec<u16>>> = OnceLock::new();
 static STATUS: OnceLock<Mutex<RadialStatus>> = OnceLock::new();
 
@@ -62,15 +67,15 @@ pub fn current_status() -> RadialStatus {
 
 fn scancode_to_vk(code: u16) -> u32 {
     match code {
-        0x1d | 0x11d => 0x11, // VK_CONTROL
-        0x2a | 0x36 => 0x10,  // VK_SHIFT
-        0x38 | 0x138 => 0x12, // VK_MENU (Alt)
-        0x15b => 0x5B,        // VK_LWIN
-        0x15c => 0x5C,        // VK_RWIN
-        0x39 => 0x20,         // VK_SPACE
-        0x01 => 0x1B,         // VK_ESCAPE
-        0x0f => 0x09,         // VK_TAB
-        0x1c | 0x11c => 0x0D, // VK_RETURN
+        0x1d | 0x11d => 0x11,
+        0x2a | 0x36 => 0x10,
+        0x38 | 0x138 => 0x12,
+        0x15b => 0x5B,
+        0x15c => 0x5C,
+        0x39 => 0x20,
+        0x01 => 0x1B,
+        0x0f => 0x09,
+        0x1c | 0x11c => 0x0D,
         _ => unsafe { MapVirtualKeyW((code & 0xFF) as u32, MAPVK_VSC_TO_VK_EX) },
     }
 }
@@ -162,7 +167,9 @@ fn try_register(app: &AppHandle, codes: &[u16]) -> (bool, Vec<u32>) {
         let st = RadialStatus {
             registered: false,
             hotkey: codes.to_vec(),
-            warning: Some("Atajo no válido: incluye una tecla principal además de Ctrl/Alt/Shift.".into()),
+            warning: Some(
+                "Atajo no válido: incluye una tecla principal además de Ctrl/Alt/Shift.".into(),
+            ),
         };
         *status_cell().lock().unwrap() = st.clone();
         let _ = app.emit("radial-status", st);
@@ -195,6 +202,81 @@ fn key_is_down(vk: u32) -> bool {
     unsafe { (GetAsyncKeyState(vk as i32) as u16) & 0x8000 != 0 }
 }
 
+enum RadialMode {
+    Hotkey(Vec<u32>),
+    Hold,
+    Impulse,
+}
+
+fn run_radial_session(app: AppHandle, mode: RadialMode) {
+    if ACTIVE_OPEN.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    IMPULSE_CONFIRM.store(false, Ordering::SeqCst);
+    IMPULSE_CANCEL.store(false, Ordering::SeqCst);
+
+    let mut cursor = POINT { x: 640, y: 360 };
+    unsafe {
+        GetCursorPos(&mut cursor);
+    }
+    let center = active_monitor_center(cursor);
+    show_no_activate(&app, center.x, center.y);
+    let _ = app.emit("radial-open", ());
+
+    thread::spawn(move || {
+        let mut canceled = false;
+        let mut was_lbutton = key_is_down(VK_LBUTTON as u32);
+        loop {
+            thread::sleep(Duration::from_millis(20));
+            if key_is_down(VK_ESCAPE as u32) || IMPULSE_CANCEL.load(Ordering::SeqCst) {
+                canceled = true;
+                break;
+            }
+            let mut pt = POINT {
+                x: center.x,
+                y: center.y,
+            };
+            unsafe {
+                GetCursorPos(&mut pt);
+            }
+            let _ = app.emit(
+                "radial-cursor",
+                RadialCursorPayload {
+                    dx: pt.x - center.x,
+                    dy: pt.y - center.y,
+                },
+            );
+            match &mode {
+                RadialMode::Hotkey(vks) => {
+                    if vks.iter().any(|&vk| !key_is_down(vk)) {
+                        break;
+                    }
+                }
+                RadialMode::Hold => {
+                    if !HOLD_TRIGGER_DOWN.load(Ordering::SeqCst) {
+                        break;
+                    }
+                }
+                RadialMode::Impulse => {
+                    let now_lbutton = key_is_down(VK_LBUTTON as u32);
+                    if IMPULSE_CONFIRM.load(Ordering::SeqCst) || (now_lbutton && !was_lbutton) {
+                        break;
+                    }
+                    was_lbutton = now_lbutton;
+                }
+            }
+        }
+        if canceled {
+            let _ = app.emit("radial-cancel", ());
+        } else {
+            let _ = app.emit("radial-confirm", ());
+        }
+        thread::sleep(Duration::from_millis(160));
+        hide_radial(&app);
+        ACTIVE_OPEN.store(false, Ordering::SeqCst);
+    });
+}
+
 pub fn start(app: AppHandle, initial_hotkey: Vec<u16>) {
     *hotkey_cell().lock().unwrap() = initial_hotkey;
     thread::spawn(move || unsafe {
@@ -214,48 +296,13 @@ pub fn start(app: AppHandle, initial_hotkey: Vec<u16>) {
                     tracked_vks = vks;
                 }
                 WM_HOTKEY if msg.wParam as i32 == HOTKEY_ID => {
-                    if ACTIVE_OPEN.swap(true, Ordering::SeqCst) {
-                        continue;
-                    }
-                    let mut cursor = POINT { x: 640, y: 360 };
-                    GetCursorPos(&mut cursor);
-                    let center = active_monitor_center(cursor);
-                    show_no_activate(&app, center.x, center.y);
-                    let _ = app.emit("radial-open", ());
-
-                    let app_clone = app.clone();
-                    let vks = tracked_vks.clone();
-                    thread::spawn(move || {
-                        let mut canceled = false;
-                        // Espera hasta que el usuario suelte la tecla principal / modificador o pulse Esc
-                        loop {
-                            thread::sleep(Duration::from_millis(20));
-                            if key_is_down(VK_ESCAPE as u32) {
-                                canceled = true;
-                                break;
-                            }
-                            let mut pt = POINT { x: center.x, y: center.y };
-                            GetCursorPos(&mut pt);
-                            let _ = app_clone.emit(
-                                "radial-cursor",
-                                RadialCursorPayload {
-                                    dx: pt.x - center.x,
-                                    dy: pt.y - center.y,
-                                },
-                            );
-                            if vks.iter().any(|&vk| !key_is_down(vk)) {
-                                break;
-                            }
-                        }
-                        if canceled {
-                            let _ = app_clone.emit("radial-cancel", ());
-                        } else {
-                            let _ = app_clone.emit("radial-confirm", ());
-                        }
-                        thread::sleep(Duration::from_millis(160));
-                        hide_radial(&app_clone);
-                        ACTIVE_OPEN.store(false, Ordering::SeqCst);
-                    });
+                    run_radial_session(app.clone(), RadialMode::Hotkey(tracked_vks.clone()));
+                }
+                WM_ORYN_OPEN_HOLD => {
+                    run_radial_session(app.clone(), RadialMode::Hold);
+                }
+                WM_ORYN_OPEN_IMPULSE => {
+                    run_radial_session(app.clone(), RadialMode::Impulse);
                 }
                 _ => {}
             }
@@ -270,6 +317,35 @@ pub fn update_hotkey(codes: Vec<u16>) {
     if tid != 0 {
         unsafe {
             PostThreadMessageW(tid, WM_ORYN_REBIND, 0, 0);
+        }
+    }
+}
+
+/// Abre la rueda de perfiles mientras el usuario mantiene pulsado un botón/tecla (`Action::Radial`).
+pub fn open_from_hold() {
+    HOLD_TRIGGER_DOWN.store(true, Ordering::SeqCst);
+    let tid = THREAD_ID.load(Ordering::SeqCst);
+    if tid != 0 {
+        unsafe {
+            PostThreadMessageW(tid, WM_ORYN_OPEN_HOLD, 0, 0);
+        }
+    }
+}
+
+pub fn release_from_hold() {
+    HOLD_TRIGGER_DOWN.store(false, Ordering::SeqCst);
+}
+
+/// Abre la rueda desde un evento discreto (p. ej. giro de rueda del mouse).
+pub fn open_from_impulse() {
+    if ACTIVE_OPEN.load(Ordering::SeqCst) {
+        IMPULSE_CONFIRM.store(true, Ordering::SeqCst);
+        return;
+    }
+    let tid = THREAD_ID.load(Ordering::SeqCst);
+    if tid != 0 {
+        unsafe {
+            PostThreadMessageW(tid, WM_ORYN_OPEN_IMPULSE, 0, 0);
         }
     }
 }

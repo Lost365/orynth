@@ -4,6 +4,8 @@ import { listen } from "@tauri-apps/api/event";
 import Splash from "./Splash.jsx";
 import Scanner from "./Scanner.jsx";
 import Keyboard3D from "./Keyboard3D.jsx";
+import Mouse3D from "./Mouse3D.jsx";
+import DevicePreview3D from "./DevicePreview3D.jsx";
 import wordmark from "./assets/wordmark.png";
 import appIcon from "./assets/app-icon.png";
 import { ROWS, KEYS, CODES, MODS, nameOf } from "./layout.js";
@@ -13,9 +15,10 @@ import {
   PRESET_ICON_FALLBACK_ORDER,
   describeAction,
   formatHotkey,
+  mouseButtonLabel,
 } from "./actions.js";
 
-const APP_VERSION = "0.3.1";
+const APP_VERSION = "0.7.0";
 
 const DEFAULT_PROFILE_NAMES = [
   "Escritorio",
@@ -66,18 +69,160 @@ function formatKeyEventToCombo(e) {
   return [...mods, code];
 }
 
+function DeviceCard({
+  device,
+  alias,
+  isEditing,
+  animationsEnabled,
+  onEdit,
+  onRename,
+}) {
+  const [hovered, setHovered] = useState(false);
+  const [pointer, setPointer] = useState(null);
+  const [renaming, setRenaming] = useState(false);
+  const [draft, setDraft] = useState(alias || device.raw_name);
+
+  const displayName = alias || device.raw_name;
+  const showGenericTag = device.is_generic && !alias;
+
+  const commitRename = () => {
+    const trimmed = draft.trim();
+    const nextAlias = trimmed === device.raw_name ? "" : trimmed;
+    onRename(device.id, nextAlias);
+    setRenaming(false);
+  };
+
+  const onMove = (e) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    if (!r.width || !r.height) return;
+    const nx = ((e.clientX - r.left) / r.width) * 2 - 1;
+    const ny = ((e.clientY - r.top) / r.height) * 2 - 1;
+    setPointer({ x: nx, y: ny });
+  };
+
+  return (
+    <article
+      className={`device-card${isEditing ? " active" : ""}`}
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => {
+        setHovered(false);
+        setPointer(null);
+      }}
+      onMouseMove={onMove}
+    >
+      <div className="device-card-stage">
+        <span className="device-kind-tag">
+          {device.kind === "mouse" ? "Mouse" : "Teclado"}
+        </span>
+        {device.vid && device.pid && (
+          <span className="device-vidpid">
+            {device.vid}:{device.pid}
+          </span>
+        )}
+        <DevicePreview3D
+          kind={device.kind}
+          hovered={hovered}
+          active={isEditing}
+          pointer={pointer}
+          animationsEnabled={animationsEnabled}
+        />
+      </div>
+
+      <div className="device-card-body">
+        {renaming ? (
+          <div className="device-rename-row">
+            <input
+              autoFocus
+              value={draft}
+              placeholder={device.raw_name}
+              onChange={(e) => setDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") commitRename();
+                if (e.key === "Escape") {
+                  setDraft(alias || device.raw_name);
+                  setRenaming(false);
+                }
+              }}
+            />
+            <button className="btn-compact btn-primary" onClick={commitRename}>
+              Guardar
+            </button>
+            <button
+              className="btn-compact"
+              onClick={() => {
+                setDraft(alias || device.raw_name);
+                setRenaming(false);
+              }}
+            >
+              ×
+            </button>
+          </div>
+        ) : (
+          <div className="device-title-row">
+            <div className="device-title-wrap">
+              <h3 title={displayName}>{displayName}</h3>
+              {showGenericTag && (
+                <span className="generic-badge" title="Nombre genérico: puedes renombrarlo">
+                  Genérico
+                </span>
+              )}
+              {alias && (
+                <span className="alias-orig" title={`Nombre HID original: ${device.raw_name}`}>
+                  HID: {device.raw_name}
+                </span>
+              )}
+            </div>
+            <button
+              className="icon-btn"
+              title="Renombrar dispositivo"
+              onClick={() => {
+                setDraft(alias || device.raw_name);
+                setRenaming(true);
+              }}
+            >
+              ✎
+            </button>
+          </div>
+        )}
+
+        <p className="device-mfg">
+          {device.manufacturer || "Dispositivo HID estándar"}
+        </p>
+
+        <div className="device-ifaces">
+          {device.interfaces.map((iface) => (
+            <span key={iface} className="iface-chip">
+              {iface}
+            </span>
+          ))}
+        </div>
+
+        <div className="device-card-footer">
+          <button className="btn-edit-device" onClick={() => onEdit(device)}>
+            Editar
+          </button>
+        </div>
+      </div>
+    </article>
+  );
+}
+
 export default function App() {
   const [store, setStore] = useState(null);
   const [sel, setSel] = useState(null);
   const [mods, setMods] = useState([]);
   const [name, setName] = useState("");
   const [error, setError] = useState("");
-  const [tab, setTab] = useState("teclado"); // "teclado" | "juegos" | "ajustes"
+  const [tab, setTab] = useState("dispositivos"); // "dispositivos" | "juegos" | "perfiles" | "ajustes"
+  const [editingDevice, setEditingDevice] = useState(null);
   const [dialog, setDialog] = useState(null); // delete | restore | duplicate
   const [dupName, setDupName] = useState("");
   const [splashPhase, setSplashPhase] = useState("boot");
   const splashTriggeredRef = useRef(false);
-  const [boards, setBoards] = useState([]);
+
+  const [devices, setDevices] = useState([]);
+  const [devicesLoading, setDevicesLoading] = useState(false);
+
   const [macro, setMacro] = useState(false);
   const [steps, setSteps] = useState([]);
   const [delay, setDelay] = useState(50);
@@ -92,7 +237,6 @@ export default function App() {
   });
   const [useScanned, setUseScanned] = useState(Boolean(layout));
 
-  // v0.3.0 estado: iconos reales, juegos, hook, rueda, toast, catálogo editable, fullscreen prompt
   const [presetIcons, setPresetIcons] = useState({});
   const [games, setGames] = useState([]);
   const [gamesLoading, setGamesLoading] = useState(false);
@@ -115,6 +259,8 @@ export default function App() {
   const [catalogOverrides, setCatalogOverrides] = useState(loadCustomCatalog);
   const [editingItemId, setEditingItemId] = useState(null);
   const [editComboDraft, setEditComboDraft] = useState(null);
+  const [mouseSel, setMouseSel] = useState("x2");
+  const [pointerState, setPointerState] = useState(null);
 
   const standardLayout = useMemo(() => buildPresetLayout(), []);
 
@@ -124,10 +270,21 @@ export default function App() {
     toastTimerRef.current = setTimeout(() => setToast(null), 2600);
   };
 
+  const refreshDevices = () => {
+    setDevicesLoading(true);
+    invoke("list_devices")
+      .then((list) => {
+        setDevices(list);
+      })
+      .catch((e) => setError(String(e)))
+      .finally(() => setDevicesLoading(false));
+  };
+
   useEffect(() => {
     invoke("get_store")
       .then(setStore)
       .catch((e) => setError(String(e)));
+    refreshDevices();
     invoke("get_preset_icons")
       .then(setPresetIcons)
       .catch(() => {});
@@ -140,18 +297,23 @@ export default function App() {
     invoke("get_radial_status")
       .then(setRadialStatus)
       .catch(() => {});
+    invoke("get_pointer_state")
+      .then(setPointerState)
+      .catch(() => {});
   }, []);
 
-  const scan = () =>
-    invoke("list_keyboards")
-      .then(setBoards)
-      .catch((e) => setError(String(e)));
-
   useEffect(() => {
-    scan();
     let alive = true;
 
     const offStore = listen("store", (e) => setStore(e.payload));
+    const offDevices = listen("devices-changed", (e) => {
+      const list = e.payload || [];
+      setDevices(list);
+      setEditingDevice((cur) => {
+        if (!cur) return null;
+        return list.find((d) => d.id === cur.id) || null;
+      });
+    });
     const offGames = listen("games-updated", (e) => setGames(e.payload));
     const offHook = listen("hook-status", (e) => setHookStatus(e.payload));
     const offRadial = listen("radial-status", (e) => setRadialStatus(e.payload));
@@ -193,6 +355,7 @@ export default function App() {
       alive = false;
       clearTimeout(toastTimerRef.current);
       offStore.then((f) => f());
+      offDevices.then((f) => f());
       offGames.then((f) => f());
       offHook.then((f) => f());
       offRadial.then((f) => f());
@@ -211,7 +374,6 @@ export default function App() {
     return () => window.removeEventListener("keydown", onKey);
   }, [dialog]);
 
-  // Captura de atajo global para la rueda de perfiles
   useEffect(() => {
     if (!capturingHotkey) return;
     const onKeyDown = (e) => {
@@ -235,7 +397,6 @@ export default function App() {
     return () => window.removeEventListener("keydown", onKeyDown, true);
   }, [capturingHotkey]);
 
-  // Captura para editar atajo de un elemento del catálogo
   useEffect(() => {
     if (!editingItemId) return;
     const onKeyDown = (e) => {
@@ -299,9 +460,12 @@ export default function App() {
   }
 
   const animationsEnabled = store.settings?.animations_enabled !== false;
+  const deviceAliases = store.settings?.device_aliases ?? {};
   const profileNames = Object.keys(store.profiles);
   const map = store.profiles[store.active] ?? {};
   const mappedCount = Object.keys(map).length;
+  const mouseMap = store.mouse_profiles?.[store.active] ?? {};
+  const mouseMappedCount = Object.keys(mouseMap).length;
   const activeMeta = store.profile_meta?.[store.active] ?? { exes: [], preset_id: null };
   const pausedExes = store.settings?.paused_game_exes ?? [];
   const ignoredExes = store.settings?.ignored_game_exes ?? [];
@@ -317,7 +481,6 @@ export default function App() {
     const pid =
       store.profile_meta?.[pName]?.preset_id || PRESET_ICON_FALLBACK_ORDER[pName];
     if (pid && presetIcons[pid]) return presetIcons[pid];
-    // Si tiene un juego detectado asociado, mostrar su icono real
     const exes = store.profile_meta?.[pName]?.exes ?? [];
     for (const exe of exes) {
       const g = games.find((x) => x.exe_name === exe && x.icon);
@@ -359,6 +522,35 @@ export default function App() {
     if (action) m[sel] = action;
     else delete m[sel];
     save({ ...store, profiles: { ...store.profiles, [store.active]: m } });
+  };
+
+  const assignMouse = (action) => {
+    if (!mouseSel || mouseSel === "left") return;
+    runStoreCmd("set_mouse_action", {
+      profile: store.active,
+      button: mouseSel,
+      action: action || null,
+    });
+  };
+
+  const pickMouseTarget = (value) => {
+    if (!value || !mouseSel || mouseSel === "left") return;
+    const code = Number(value);
+    if (macro) {
+      setSteps([
+        ...steps,
+        {
+          codes: [...mods.filter((m) => m !== code), code],
+          delay: Math.max(0, Number(delay) || 0),
+        },
+      ]);
+      return;
+    }
+    assignMouse(
+      mods.length
+        ? { type: "combo", codes: [...mods.filter((m) => m !== code), code] }
+        : { type: "key", code }
+    );
   };
 
   const pickTarget = (value) => {
@@ -480,13 +672,32 @@ export default function App() {
     setSteps([]);
   };
 
+  const openDeviceEditor = (dev) => {
+    setEditingDevice(dev);
+    setTab("dispositivos");
+  };
+
+  const selectTopTab = (nextTab) => {
+    if (nextTab === "dispositivos") {
+      setEditingDevice(null);
+    }
+    setTab(nextTab);
+  };
+
+  const renameDevice = (deviceId, alias) => {
+    runStoreCmd("set_device_alias", { deviceId, alias });
+  };
+
+  const editingName = editingDevice
+    ? deviceAliases[editingDevice.id] || editingDevice.raw_name
+    : "";
+
   return (
     <>
       {splashOverlay}
-      <main className={`app-shell${animationsEnabled ? " anim-on" : " anim-off"}`}>
+      <div className={`app-shell-v2${animationsEnabled ? " anim-on" : " anim-off"}`}>
         {scanning && <Scanner onDone={useScan} onClose={() => setScanning(false)} />}
 
-        {/* Toast animado de cambio de perfil */}
         {toast && (
           <div key={toast.id} className="toast" role="status">
             <span className="toast-dot" />
@@ -497,7 +708,6 @@ export default function App() {
           </div>
         )}
 
-        {/* Pregunta única de pantalla completa desconocida */}
         {unknownPrompt && (
           <div className="modal-backdrop" role="dialog" aria-modal="true">
             <div className="modal-card">
@@ -545,7 +755,6 @@ export default function App() {
           </div>
         )}
 
-        {/* Modal añadir desde programas abiertos */}
         {openWindows && (
           <div
             className="modal-backdrop"
@@ -589,7 +798,6 @@ export default function App() {
           </div>
         )}
 
-        {/* Modal confirmación / duplicación */}
         {dialog && (
           <div
             className="modal-backdrop"
@@ -647,203 +855,714 @@ export default function App() {
           </div>
         )}
 
-        {/* Columna izquierda */}
-        <nav className="sidebar-left stagger-1">
-          <div className="brand-header">
-            <img className="brand-wordmark" src={wordmark} alt="Orynth Utility" />
-          </div>
-
-          <div className="nav-tabs" role="tablist">
-            <button
-              role="tab"
-              aria-selected={tab === "teclado"}
-              className={`nav-tab${tab === "teclado" ? " on" : ""}`}
-              onClick={() => setTab("teclado")}
-            >
-              Teclado
-            </button>
-            <button
-              role="tab"
-              aria-selected={tab === "juegos"}
-              className={`nav-tab${tab === "juegos" ? " on" : ""}`}
-              onClick={() => setTab("juegos")}
-            >
-              Juegos
-              {visibleGames.length > 0 && (
-                <span className="tab-badge">{visibleGames.length}</span>
-              )}
-            </button>
-            <button
-              role="tab"
-              aria-selected={tab === "ajustes"}
-              className={`nav-tab${tab === "ajustes" ? " on" : ""}`}
-              onClick={() => setTab("ajustes")}
-            >
-              Ajustes
-            </button>
-          </div>
-
-          <div className="panel-section">
-            <h2 className="section-title">Perfiles</h2>
-            <div className="profile-list">
-              {profileNames.map((p) => {
-                const count = Object.keys(store.profiles[p] ?? {}).length;
-                return (
-                  <button
-                    key={p}
-                    className={`profile${p === store.active ? " on" : ""}`}
-                    onClick={() => switchProfile(p)}
-                  >
-                    <span className="profile-name">
-                      <img src={iconForProfile(p)} alt="" className="profile-icon" />
-                      <span className="profile-label">{p}</span>
-                    </span>
-                    {count > 0 && <span className="profile-count">{count}</span>}
-                  </button>
-                );
-              })}
-            </div>
-
-            <div className="profile-actions">
-              <button className="btn-compact" onClick={openDuplicate}>
-                Duplicar
+        {/* Barra superior */}
+        <header className="topbar">
+          <div className="topbar-left">
+            <img className="topbar-wordmark" src={wordmark} alt="Orynth Utility" />
+            <nav className="topbar-nav" aria-label="Navegación principal">
+              <button
+                className={`topbar-link${tab === "dispositivos" ? " on" : ""}`}
+                onClick={() => selectTopTab("dispositivos")}
+              >
+                Dispositivos
+                {devices.length > 0 && (
+                  <span className="tab-badge">{devices.length}</span>
+                )}
               </button>
               <button
-                className="btn-compact"
-                disabled={!isDefaultActive}
-                onClick={() => setDialog({ type: "restore", target: store.active })}
+                className={`topbar-link${tab === "juegos" ? " on" : ""}`}
+                onClick={() => selectTopTab("juegos")}
               >
-                Restaurar
+                Juegos
+                {visibleGames.length > 0 && (
+                  <span className="tab-badge">{visibleGames.length}</span>
+                )}
               </button>
               <button
-                className="btn-compact btn-compact-danger"
-                disabled={profileNames.length <= 1}
-                onClick={() => setDialog({ type: "delete", target: store.active })}
+                className={`topbar-link${tab === "perfiles" ? " on" : ""}`}
+                onClick={() => selectTopTab("perfiles")}
               >
-                Eliminar
+                Perfiles
               </button>
-            </div>
-
-            {hasMissingDefaults && (
               <button
-                className="btn-compact"
-                onClick={() => runStoreCmd("restore_missing_defaults", {})}
+                className={`topbar-link${tab === "ajustes" ? " on" : ""}`}
+                onClick={() => selectTopTab("ajustes")}
               >
-                Recuperar predeterminados
+                Ajustes
               </button>
-            )}
-
-            <div className="create-profile">
-              <input
-                value={name}
-                placeholder="Nuevo perfil"
-                onChange={(e) => setName(e.target.value)}
-                onKeyDown={(e) => e.key === "Enter" && addProfile()}
-              />
-              <button className="btn-primary" onClick={addProfile}>
-                Crear perfil
-              </button>
-            </div>
+            </nav>
           </div>
 
-          <div className="panel-section panel-grow">
-            <div className={`hook-pill${hookStatus.paused_for_game ? " paused" : hookStatus.installed ? " active" : " off"}`}>
+          <div className="topbar-right">
+            <div className="topbar-profile-picker" title="Perfil activo">
+              <img src={iconForProfile(store.active)} alt="" className="profile-icon" />
+              <select
+                aria-label="Perfil activo"
+                value={store.active}
+                onChange={(e) => switchProfile(e.target.value)}
+              >
+                {profileNames.map((p) => (
+                  <option key={p} value={p}>
+                    {p}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div
+              className={`hook-pill${
+                hookStatus.paused_for_game
+                  ? " paused"
+                  : hookStatus.installed
+                  ? " active"
+                  : " off"
+              }`}
+            >
               <span className="hook-dot" />
               {hookStatus.paused_for_game
-                ? `Hook pausado (${hookStatus.paused_for_game})`
+                ? `Pausado (${hookStatus.paused_for_game})`
                 : hookStatus.installed
                 ? "Hook activo"
-                : "Hook desinstalado"}
+                : "Hook inactivo"}
             </div>
-            <p className="device-status">
-              {boards.length
-                ? `USB: ${boards.join(", ")}`
-                : "Sin teclados USB detectados"}
-            </p>
-            <button onClick={scan}>Buscar teclados</button>
-            <button onClick={() => setScanning(true)}>Escanear mi teclado</button>
-            {layout && (
-              <button onClick={() => setUseScanned(!useScanned)}>
-                {useScanned ? "Ver layout estándar" : "Ver mi teclado"}
-              </button>
-            )}
-            <span className="app-version">Orynth v{APP_VERSION}</span>
+            <span className="app-version-pill">v{APP_VERSION}</span>
           </div>
-        </nav>
+        </header>
 
-        {/* Escenario central */}
-        <section className="stage stagger-2">
-          {tab === "teclado" && (
-            <>
-              <header className="stage-header">
-                <div className="stage-heading">
-                  <span className="stage-eyebrow">{layoutLabel}</span>
-                  <h1 className="stage-title">{store.active}</h1>
+        {/* Contenido principal */}
+        <div className="shell-body">
+          {/* Pantalla inicial: Tarjetas de Dispositivos */}
+          {tab === "dispositivos" && !editingDevice && (
+            <section className="panel-page devices-page">
+              <header className="stage-header-inline">
+                <div>
+                  <span className="stage-eyebrow">Detección HID en vivo · ContainerId</span>
+                  <h1 className="stage-title">Dispositivos</h1>
                 </div>
-                <div className="stage-badge">
-                  <span className="dot" />
-                  {mappedCount === 0
-                    ? "Sin remapeos"
-                    : mappedCount === 1
-                    ? "1 tecla remapeada"
-                    : `${mappedCount} teclas remapeadas`}
+                <div className="header-btn-group">
+                  <button className="btn-compact" onClick={() => setScanning(true)}>
+                    Escanear mi teclado
+                  </button>
+                  <button
+                    className="btn-compact btn-primary"
+                    disabled={devicesLoading}
+                    onClick={refreshDevices}
+                  >
+                    {devicesLoading ? "Actualizando…" : "Actualizar"}
+                  </button>
                 </div>
               </header>
 
-              <div className="viewport">
-                {!webglFailed ? (
-                  <Keyboard3D
-                    layout={activeLayout}
-                    sel={sel}
-                    mapped={map}
-                    onSelect={selectKey}
-                    onFallback={() => setWebglFailed(true)}
-                    profileKey={store.active}
-                    animationsEnabled={animationsEnabled}
-                  />
+              <p className="panel-lead">
+                Cada tarjeta agrupa todas las interfaces de un mismo dispositivo físico sin
+                fusionar hardware distinto. Se actualiza automáticamente al conectar o
+                desconectar teclados y mouse.
+              </p>
+
+              {devices.length === 0 ? (
+                <div className="empty-state">
+                  <p>
+                    No se detectó ningún teclado o mouse físico. Conecta uno o pulsa{" "}
+                    <strong>Actualizar</strong>.
+                  </p>
+                </div>
+              ) : (
+                <div className="devices-grid">
+                  {devices.map((dev, idx) => (
+                    <div
+                      key={dev.id}
+                      className="device-card-slot"
+                      style={{ "--stagger": `${idx * 45}ms` }}
+                    >
+                      <DeviceCard
+                        device={dev}
+                        alias={deviceAliases[dev.id] || ""}
+                        isEditing={false}
+                        animationsEnabled={animationsEnabled}
+                        onEdit={openDeviceEditor}
+                        onRename={renameDevice}
+                      />
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {error && (
+                <p className="error-banner" role="alert">
+                  {error}
+                </p>
+              )}
+            </section>
+          )}
+
+          {/* Editor de Teclado (transición desde tarjeta) */}
+          {tab === "dispositivos" && editingDevice?.kind === "keyboard" && (
+            <div key={editingDevice.id} className="editor-shell editor-enter">
+              <section className="stage">
+                <header className="stage-header">
+                  <div className="stage-heading-row">
+                    <button
+                      className="btn-compact"
+                      onClick={() => setEditingDevice(null)}
+                    >
+                      ← Dispositivos
+                    </button>
+                    <div className="stage-heading">
+                      <span className="stage-eyebrow">
+                        {editingName}
+                        {editingDevice.vid && editingDevice.pid
+                          ? ` · ${editingDevice.vid}:${editingDevice.pid}`
+                          : ""}{" "}
+                        · {layoutLabel}
+                      </span>
+                      <h1 className="stage-title">{store.active}</h1>
+                    </div>
+                  </div>
+                  <div className="header-btn-group">
+                    {layout && (
+                      <button
+                        className="btn-compact"
+                        onClick={() => setUseScanned(!useScanned)}
+                      >
+                        {useScanned ? "Ver layout estándar" : "Ver mi teclado"}
+                      </button>
+                    )}
+                    <button className="btn-compact" onClick={() => setScanning(true)}>
+                      Escanear mi teclado
+                    </button>
+                    <div className="stage-badge">
+                      <span className="dot" />
+                      {mappedCount === 0
+                        ? "Sin remapeos"
+                        : mappedCount === 1
+                        ? "1 tecla remapeada"
+                        : `${mappedCount} teclas remapeadas`}
+                    </div>
+                  </div>
+                </header>
+
+                <div className="viewport">
+                  {!webglFailed ? (
+                    <Keyboard3D
+                      layout={activeLayout}
+                      sel={sel}
+                      mapped={map}
+                      onSelect={selectKey}
+                      onFallback={() => setWebglFailed(true)}
+                      profileKey={store.active}
+                      animationsEnabled={animationsEnabled}
+                    />
+                  ) : (
+                    <div className="board">
+                      {ROWS.map((row, i) => (
+                        <div className="row" key={i}>
+                          {row.map((key) => (
+                            <button
+                              key={key.id}
+                              style={{ "--w": key.w }}
+                              title={describeAction(map[key.id])}
+                              className={`key${sel === key.id ? " sel" : ""}${
+                                map[key.id] ? " mapped" : ""
+                              }`}
+                              onClick={() => selectKey(key.id)}
+                            >
+                              {key.label}
+                            </button>
+                          ))}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <footer className="stage-footer">
+                  <div className="legend">
+                    <span className="legend-item">
+                      <i className="swatch sel" />
+                      Seleccionada
+                    </span>
+                    <span className="legend-item">
+                      <i className="swatch mapped" />
+                      Remapeada
+                    </span>
+                  </div>
+                  <span className="stage-hint">
+                    Rueda de perfiles: <strong>{formatHotkey(store.settings?.radial_hotkey)}</strong>
+                  </span>
+                </footer>
+              </section>
+
+              {/* Columna derecha: Propiedades y Catálogo */}
+              <aside className="sidebar-right">
+                <h2 className="section-title">Propiedades</h2>
+
+                {sel === null ? (
+                  <div className="empty-state">
+                    <p>Elige una tecla en el teclado 3D para asignarle una acción.</p>
+                  </div>
                 ) : (
-                  <div className="board">
-                    {ROWS.map((row, i) => (
-                      <div className="row" key={i}>
-                        {row.map((key) => (
+                  <div className="props-body">
+                    <div className="selected-key-card">
+                      <span className="field-label">Tecla física</span>
+                      <h3 className="key-heading">{nameOf(sel)}</h3>
+                      <p className={`key-action-state${map[sel] ? " active" : ""}`}>
+                        {map[sel] ? `Ahora hace: ${describeAction(map[sel])}` : "Sin cambios"}
+                      </p>
+                    </div>
+
+                    <div className="prop-group">
+                      <span className="field-label">Catálogo de acciones</span>
+                      <div className="cat-tabs">
+                        {ACTION_CATEGORIES.map((c) => (
                           <button
-                            key={key.id}
-                            style={{ "--w": key.w }}
-                            title={describeAction(map[key.id])}
-                            className={`key${sel === key.id ? " sel" : ""}${
-                              map[key.id] ? " mapped" : ""
-                            }`}
-                            onClick={() => selectKey(key.id)}
+                            key={c.id}
+                            className={`cat-chip${activeCat === c.id ? " on" : ""}`}
+                            onClick={() => setActiveCat(c.id)}
                           >
-                            {key.label}
+                            {c.label}
                           </button>
                         ))}
                       </div>
-                    ))}
+                      {activeCategoryObj.note && (
+                        <p className="cat-note">{activeCategoryObj.note}</p>
+                      )}
+                      <div className="cat-items">
+                        {activeCategoryObj.items.map((item) => {
+                          const eff = effectiveCatalogAction(item);
+                          const isEditing = editingItemId === item.id;
+                          return (
+                            <div key={item.id} className="cat-item">
+                              <button
+                                className="cat-item-btn"
+                                onClick={() => assign(eff)}
+                                title={`Asignar ${item.label} a ${nameOf(sel)}`}
+                              >
+                                <span className="cat-item-label">{item.label}</span>
+                                <span className="cat-item-key">{describeAction(eff)}</span>
+                              </button>
+                              {item.editable && (
+                                <button
+                                  className="cat-edit-btn"
+                                  title="Editar atajo"
+                                  onClick={() => {
+                                    setEditingItemId(isEditing ? null : item.id);
+                                    setEditComboDraft(null);
+                                  }}
+                                >
+                                  ✎
+                                </button>
+                              )}
+                              {isEditing && (
+                                <div className="cat-edit-bar">
+                                  <span>
+                                    {editComboDraft
+                                      ? formatHotkey(editComboDraft)
+                                      : "Pulsa una tecla o combo…"}
+                                  </span>
+                                  <button
+                                    className="btn-compact btn-primary"
+                                    disabled={!editComboDraft}
+                                    onClick={() => saveCatalogOverride(item.id, editComboDraft)}
+                                  >
+                                    Guardar
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div className="prop-group">
+                      <span className="field-label">Asignar tecla</span>
+                      <select value="" onChange={(e) => pickTarget(e.target.value)}>
+                        <option value="">Asignar tecla…</option>
+                        {KEYS.map((x) => (
+                          <option key={x.id} value={x.id}>
+                            {x.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className="prop-group">
+                      <span className="field-label">Modificadores y macro</span>
+                      <div className="mods">
+                        {MODS.map(([label, code]) => {
+                          const checked = mods.includes(code);
+                          return (
+                            <label key={code} className={`mod-chip${checked ? " on" : ""}`}>
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={(e) =>
+                                  setMods(
+                                    e.target.checked
+                                      ? [...mods, code]
+                                      : mods.filter((m) => m !== code)
+                                  )
+                                }
+                              />
+                              <span>{label}</span>
+                            </label>
+                          );
+                        })}
+                      </div>
+
+                      <label className="toggle-row">
+                        <input
+                          type="checkbox"
+                          checked={macro}
+                          onChange={(e) => setMacro(e.target.checked)}
+                        />
+                        <span>Crear macro</span>
+                      </label>
+
+                      {macro && (
+                        <div className="macro-panel">
+                          <label className="field-stack">
+                            <span className="field-label">Pausa antes del paso (ms)</span>
+                            <input
+                              type="number"
+                              min="0"
+                              max="10000"
+                              value={delay}
+                              onChange={(e) => setDelay(e.target.value)}
+                            />
+                          </label>
+                          {steps.length > 0 && (
+                            <ol className="macro-steps">
+                              {steps.map((s, i) => (
+                                <li key={i}>
+                                  {s.codes.map(nameOf).join(" + ")} <span>({s.delay} ms)</span>
+                                </li>
+                              ))}
+                            </ol>
+                          )}
+                          <div className="btn-row">
+                            <button
+                              className="btn-primary"
+                              disabled={!steps.length}
+                              onClick={() => assign({ type: "macro", steps })}
+                            >
+                              Guardar macro
+                            </button>
+                            <button onClick={() => setSteps([])}>Vaciar pasos</button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="prop-actions">
+                      <button onClick={() => assign({ type: "disabled" })}>
+                        Desactivar tecla
+                      </button>
+                      <button onClick={() => assign(null)}>Restaurar tecla</button>
+                    </div>
                   </div>
                 )}
-              </div>
 
-              <footer className="stage-footer">
-                <div className="legend">
-                  <span className="legend-item">
-                    <i className="swatch sel" />
-                    Seleccionada
-                  </span>
-                  <span className="legend-item">
-                    <i className="swatch mapped" />
-                    Remapeada
-                  </span>
-                </div>
-                <span className="stage-hint">
-                  Rueda de perfiles: <strong>{formatHotkey(store.settings?.radial_hotkey)}</strong>
-                </span>
-              </footer>
-            </>
+                {error && (
+                  <p className="error-banner" role="alert">
+                    {error}
+                  </p>
+                )}
+              </aside>
+            </div>
           )}
 
+          {/* Editor de Mouse 3D (Fase 2) */}
+          {tab === "dispositivos" && editingDevice?.kind === "mouse" && (
+            <div key={editingDevice.id} className="editor-shell editor-enter">
+              <section className="stage">
+                <header className="stage-header">
+                  <div className="stage-heading-row">
+                    <button
+                      className="btn-compact"
+                      onClick={() => setEditingDevice(null)}
+                    >
+                      ← Dispositivos
+                    </button>
+                    <div className="stage-heading">
+                      <span className="stage-eyebrow">
+                        {editingName}
+                        {editingDevice.vid && editingDevice.pid
+                          ? ` · ${editingDevice.vid}:${editingDevice.pid}`
+                          : ""}
+                      </span>
+                      <h1 className="stage-title">{store.active}</h1>
+                    </div>
+                  </div>
+                  <div className="stage-badge">
+                    <span className="dot" />
+                    {mouseMappedCount === 0
+                      ? "Sin botones remapeados"
+                      : mouseMappedCount === 1
+                      ? "1 botón remapeado"
+                      : `${mouseMappedCount} botones remapeados`}
+                  </div>
+                </header>
+
+                <div className="viewport mouse-viewport">
+                  <Mouse3D
+                    sel={mouseSel}
+                    mapped={mouseMap}
+                    onSelect={(btnId) => {
+                      setMouseSel(btnId);
+                      setMods([]);
+                      setSteps([]);
+                    }}
+                    animationsEnabled={animationsEnabled}
+                  />
+                </div>
+
+                <footer className="stage-footer">
+                  <div className="legend">
+                    <span className="legend-item">
+                      <i className="swatch sel" />
+                      Seleccionado
+                    </span>
+                    <span className="legend-item">
+                      <i className="swatch mapped" />
+                      Remapeado
+                    </span>
+                  </div>
+                  <span className="stage-hint">
+                    Los hooks de Windows se aplican a todos los mouse conectados.
+                  </span>
+                </footer>
+              </section>
+
+              <aside className="sidebar-right">
+                <h2 className="section-title">Puntero</h2>
+                {pointerState && (
+                  <div className="pointer-panel">
+                    {pointerState.recovered_from_crash && (
+                      <p className="anticheat-note">
+                        Se restauró la velocidad original tras un cierre inesperado.
+                      </p>
+                    )}
+                    <div className="pointer-row">
+                      <span className="field-label">Velocidad del puntero</span>
+                      <strong className="pointer-val">{pointerState.speed} / 20</strong>
+                    </div>
+                    <input
+                      type="range"
+                      min="1"
+                      max="20"
+                      step="1"
+                      value={pointerState.speed}
+                      onChange={(e) => {
+                        const speed = Number(e.target.value);
+                        invoke("set_pointer_speed", { speed })
+                          .then(setPointerState)
+                          .catch((err) => setError(String(err)));
+                      }}
+                    />
+                    <div className="pointer-actions">
+                      <button
+                        className={`btn-compact${pointerState.precision_mode ? " btn-primary" : ""}`}
+                        onClick={() =>
+                          invoke("set_pointer_precision", {
+                            enabled: !pointerState.precision_mode,
+                          })
+                            .then(setPointerState)
+                            .catch((err) => setError(String(err)))
+                        }
+                      >
+                        Modo precisión: {pointerState.precision_mode ? "Sí" : "No"}
+                      </button>
+                      <button
+                        className="btn-compact"
+                        disabled={!pointerState.modified}
+                        onClick={() =>
+                          invoke("restore_pointer")
+                            .then(setPointerState)
+                            .catch((err) => setError(String(err)))
+                        }
+                      >
+                        Restaurar
+                      </button>
+                    </div>
+                    <p className="pointer-note">
+                      Cambio temporal (no permanente): se restaura al cerrar Orynth.
+                      Original: {pointerState.original_speed}/20.
+                    </p>
+                  </div>
+                )}
+
+                <h2 className="section-title">Botón del mouse</h2>
+
+                <p className="anticheat-note">
+                  <strong>Aviso:</strong> Windows no distingue entre dos mouse en{" "}
+                  <code>WH_MOUSE_LL</code>. Estos remapeos se aplican a todos los mouse
+                  conectados.
+                </p>
+
+                {!mouseSel ? (
+                  <div className="empty-state">
+                    <p>Elige un botón en el modelo 3D o en las etiquetas laterales.</p>
+                  </div>
+                ) : mouseSel === "left" ? (
+                  <div className="props-body">
+                    <div className="selected-key-card">
+                      <span className="field-label">Botón protegido</span>
+                      <h3 className="key-heading">{mouseButtonLabel(mouseSel)}</h3>
+                      <p className="key-action-state">
+                        El clic izquierdo no se puede remapear ni desactivar, sin excepciones,
+                        para evitar quedarte sin control del puntero.
+                      </p>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="props-body">
+                    <div className="selected-key-card">
+                      <span className="field-label">Botón físico</span>
+                      <h3 className="key-heading">{mouseButtonLabel(mouseSel)}</h3>
+                      <p className={`key-action-state${mouseMap[mouseSel] ? " active" : ""}`}>
+                        {mouseMap[mouseSel]
+                          ? `Ahora hace: ${describeAction(mouseMap[mouseSel])}`
+                          : "Predeterminado"}
+                      </p>
+                    </div>
+
+                    <div className="prop-group">
+                      <span className="field-label">Catálogo de acciones</span>
+                      <div className="cat-tabs">
+                        {ACTION_CATEGORIES.map((c) => (
+                          <button
+                            key={c.id}
+                            className={`cat-chip${activeCat === c.id ? " on" : ""}`}
+                            onClick={() => setActiveCat(c.id)}
+                          >
+                            {c.label}
+                          </button>
+                        ))}
+                      </div>
+                      {activeCategoryObj.note && (
+                        <p className="cat-note">{activeCategoryObj.note}</p>
+                      )}
+                      <div className="cat-items">
+                        {activeCategoryObj.items.map((item) => {
+                          const eff = effectiveCatalogAction(item);
+                          return (
+                            <div key={item.id} className="cat-item">
+                              <button
+                                className="cat-item-btn"
+                                onClick={() => assignMouse(eff)}
+                                title={`Asignar ${item.label} a ${mouseButtonLabel(mouseSel)}`}
+                              >
+                                <span className="cat-item-label">{item.label}</span>
+                                <span className="cat-item-key">{describeAction(eff)}</span>
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div className="prop-group">
+                      <span className="field-label">Asignar tecla</span>
+                      <select value="" onChange={(e) => pickMouseTarget(e.target.value)}>
+                        <option value="">Asignar tecla…</option>
+                        {KEYS.map((x) => (
+                          <option key={x.id} value={x.id}>
+                            {x.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className="prop-group">
+                      <span className="field-label">Modificadores y macro</span>
+                      <div className="mods">
+                        {MODS.map(([label, code]) => {
+                          const checked = mods.includes(code);
+                          return (
+                            <label key={code} className={`mod-chip${checked ? " on" : ""}`}>
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={(e) =>
+                                  setMods(
+                                    e.target.checked
+                                      ? [...mods, code]
+                                      : mods.filter((m) => m !== code)
+                                  )
+                                }
+                              />
+                              <span>{label}</span>
+                            </label>
+                          );
+                        })}
+                      </div>
+
+                      <label className="toggle-row">
+                        <input
+                          type="checkbox"
+                          checked={macro}
+                          onChange={(e) => setMacro(e.target.checked)}
+                        />
+                        <span>Crear macro</span>
+                      </label>
+
+                      {macro && (
+                        <div className="macro-panel">
+                          <label className="field-stack">
+                            <span className="field-label">Pausa antes del paso (ms)</span>
+                            <input
+                              type="number"
+                              min="0"
+                              max="10000"
+                              value={delay}
+                              onChange={(e) => setDelay(e.target.value)}
+                            />
+                          </label>
+                          {steps.length > 0 && (
+                            <ol className="macro-steps">
+                              {steps.map((s, i) => (
+                                <li key={i}>
+                                  {s.codes.map(nameOf).join(" + ")} <span>({s.delay} ms)</span>
+                                </li>
+                              ))}
+                            </ol>
+                          )}
+                          <div className="btn-row">
+                            <button
+                              className="btn-primary"
+                              disabled={!steps.length}
+                              onClick={() => assignMouse({ type: "macro", steps })}
+                            >
+                              Guardar macro
+                            </button>
+                            <button onClick={() => setSteps([])}>Vaciar pasos</button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="prop-actions">
+                      <button onClick={() => assignMouse({ type: "disabled" })}>
+                        Desactivar botón
+                      </button>
+                      <button onClick={() => assignMouse(null)}>Restaurar botón</button>
+                    </div>
+                  </div>
+                )}
+
+                {error && (
+                  <p className="error-banner" role="alert">
+                    {error}
+                  </p>
+                )}
+              </aside>
+            </div>
+          )}
+
+          {/* Pestaña Juegos */}
           {tab === "juegos" && (
-            <div className="panel-page">
+            <section className="panel-page">
               <header className="stage-header-inline">
                 <div>
                   <span className="stage-eyebrow">Detección automática</span>
@@ -1041,11 +1760,154 @@ export default function App() {
                   </div>
                 </div>
               )}
-            </div>
+            </section>
           )}
 
+          {/* Pestaña Perfiles */}
+          {tab === "perfiles" && (
+            <section className="panel-page">
+              <header className="stage-header-inline">
+                <div>
+                  <span className="stage-eyebrow">Gestión de perfiles</span>
+                  <h1 className="stage-title">Perfiles</h1>
+                </div>
+                <div className="header-btn-group">
+                  {hasMissingDefaults && (
+                    <button
+                      className="btn-compact"
+                      onClick={() => runStoreCmd("restore_missing_defaults", {})}
+                    >
+                      Recuperar predeterminados
+                    </button>
+                  )}
+                  <div className="create-profile-inline">
+                    <input
+                      value={name}
+                      placeholder="Nuevo perfil"
+                      onChange={(e) => setName(e.target.value)}
+                      onKeyDown={(e) => e.key === "Enter" && addProfile()}
+                    />
+                    <button className="btn-compact btn-primary" onClick={addProfile}>
+                      Crear perfil
+                    </button>
+                  </div>
+                </div>
+              </header>
+
+              <div className="profiles-grid">
+                {profileNames.map((p) => {
+                  const pMap = store.profiles[p] ?? {};
+                  const pCount = Object.keys(pMap).length;
+                  const pExes = store.profile_meta?.[p]?.exes ?? [];
+                  const isActive = p === store.active;
+                  const isDefault = Boolean(
+                    store.profile_meta?.[p]?.preset_id || DEFAULT_PROFILE_NAMES.includes(p)
+                  );
+                  return (
+                    <article
+                      key={p}
+                      className={`profile-card${isActive ? " on" : ""}`}
+                      onClick={() => switchProfile(p)}
+                    >
+                      <div className="profile-card-head">
+                        <img src={iconForProfile(p)} alt="" className="game-icon" />
+                        <div className="profile-card-meta">
+                          <h3>{p}</h3>
+                          <span>
+                            {pCount === 0
+                              ? "Sin remapeos"
+                              : pCount === 1
+                              ? "1 tecla"
+                              : `${pCount} teclas`}
+                            {pExes.length > 0 ? ` · ${pExes.length} juegos` : ""}
+                          </span>
+                        </div>
+                        {isActive && <span className="active-chip">Activo</span>}
+                      </div>
+
+                      {pExes.length > 0 && (
+                        <div className="device-ifaces">
+                          {pExes.map((exe) => (
+                            <span key={exe} className="iface-chip">
+                              {exe}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+
+                      <div
+                        className="profile-card-actions"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <button
+                          className="btn-compact"
+                          onClick={() => {
+                            switchProfile(p);
+                            const firstKbd = devices.find((d) => d.kind === "keyboard");
+                            if (firstKbd) {
+                              openDeviceEditor(firstKbd);
+                            }
+                          }}
+                        >
+                          Editar teclas
+                        </button>
+                        <button
+                          className="btn-compact"
+                          onClick={() => {
+                            switchProfile(p);
+                            openDuplicate();
+                          }}
+                        >
+                          Duplicar
+                        </button>
+                        <button
+                          className="btn-compact"
+                          disabled={!isDefault}
+                          onClick={() => setDialog({ type: "restore", target: p })}
+                        >
+                          Restaurar
+                        </button>
+                        <button
+                          className="btn-compact btn-compact-danger"
+                          disabled={profileNames.length <= 1}
+                          onClick={() => setDialog({ type: "delete", target: p })}
+                        >
+                          Eliminar
+                        </button>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+
+              <div className="settings-card">
+                <h2 className="section-title">
+                  Teclas remapeadas en «{store.active}»
+                </h2>
+                {mappedCount === 0 ? (
+                  <p className="device-status">
+                    Este perfil no tiene teclas modificadas todavía.
+                  </p>
+                ) : (
+                  <div className="bindings-list">
+                    {Object.entries(map).map(([codeStr, action]) => {
+                      const code = Number(codeStr);
+                      return (
+                        <div key={code} className="binding-row">
+                          <strong>{nameOf(code)}</strong>
+                          <span>→ {describeAction(action)}</span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </section>
+          )}
+
+          {/* Pestaña Ajustes */}
           {tab === "ajustes" && (
-            <div className="panel-page">
+            <section className="panel-page">
               <header className="stage-header-inline">
                 <div>
                   <span className="stage-eyebrow">Preferencias y guías</span>
@@ -1066,7 +1928,7 @@ export default function App() {
                         })
                       }
                     />
-                    <span>Activar animaciones de interfaz y teclado 3D</span>
+                    <span>Activar animaciones de interfaz y modelos 3D</span>
                   </label>
                   <p className="device-status">
                     Activado por defecto e independiente del ajuste de animaciones de Windows.
@@ -1120,189 +1982,10 @@ export default function App() {
                   </div>
                 </div>
               </div>
-            </div>
+            </section>
           )}
-        </section>
-
-        {/* Columna derecha: Propiedades y Catálogo */}
-        <aside className="sidebar-right stagger-3">
-          <h2 className="section-title">Propiedades</h2>
-
-          {sel === null ? (
-            <div className="empty-state">
-              <p>Elige una tecla en el teclado 3D para asignarle una acción.</p>
-            </div>
-          ) : (
-            <div className="props-body">
-              <div className="selected-key-card">
-                <span className="field-label">Tecla física</span>
-                <h3 className="key-heading">{nameOf(sel)}</h3>
-                <p className={`key-action-state${map[sel] ? " active" : ""}`}>
-                  {map[sel] ? `Ahora hace: ${describeAction(map[sel])}` : "Sin cambios"}
-                </p>
-              </div>
-
-              {/* Catálogo por categorías */}
-              <div className="prop-group">
-                <span className="field-label">Catálogo de acciones</span>
-                <div className="cat-tabs">
-                  {ACTION_CATEGORIES.map((c) => (
-                    <button
-                      key={c.id}
-                      className={`cat-chip${activeCat === c.id ? " on" : ""}`}
-                      onClick={() => setActiveCat(c.id)}
-                    >
-                      {c.label}
-                    </button>
-                  ))}
-                </div>
-                {activeCategoryObj.note && (
-                  <p className="cat-note">{activeCategoryObj.note}</p>
-                )}
-                <div className="cat-items">
-                  {activeCategoryObj.items.map((item) => {
-                    const eff = effectiveCatalogAction(item);
-                    const isEditing = editingItemId === item.id;
-                    return (
-                      <div key={item.id} className="cat-item">
-                        <button
-                          className="cat-item-btn"
-                          onClick={() => assign(eff)}
-                          title={`Asignar ${item.label} a ${nameOf(sel)}`}
-                        >
-                          <span className="cat-item-label">{item.label}</span>
-                          <span className="cat-item-key">{describeAction(eff)}</span>
-                        </button>
-                        {item.editable && (
-                          <button
-                            className="cat-edit-btn"
-                            title="Editar atajo"
-                            onClick={() => {
-                              setEditingItemId(isEditing ? null : item.id);
-                              setEditComboDraft(null);
-                            }}
-                          >
-                            ✎
-                          </button>
-                        )}
-                        {isEditing && (
-                          <div className="cat-edit-bar">
-                            <span>
-                              {editComboDraft
-                                ? formatHotkey(editComboDraft)
-                                : "Pulsa una tecla o combo…"}
-                            </span>
-                            <button
-                              className="btn-compact btn-primary"
-                              disabled={!editComboDraft}
-                              onClick={() => saveCatalogOverride(item.id, editComboDraft)}
-                            >
-                              Guardar
-                            </button>
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className="prop-group">
-                <span className="field-label">Asignar tecla</span>
-                <select value="" onChange={(e) => pickTarget(e.target.value)}>
-                  <option value="">Asignar tecla…</option>
-                  {KEYS.map((x) => (
-                    <option key={x.id} value={x.id}>
-                      {x.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="prop-group">
-                <span className="field-label">Modificadores y macro</span>
-                <div className="mods">
-                  {MODS.map(([label, code]) => {
-                    const checked = mods.includes(code);
-                    return (
-                      <label key={code} className={`mod-chip${checked ? " on" : ""}`}>
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          onChange={(e) =>
-                            setMods(
-                              e.target.checked
-                                ? [...mods, code]
-                                : mods.filter((m) => m !== code)
-                            )
-                          }
-                        />
-                        <span>{label}</span>
-                      </label>
-                    );
-                  })}
-                </div>
-
-                <label className="toggle-row">
-                  <input
-                    type="checkbox"
-                    checked={macro}
-                    onChange={(e) => setMacro(e.target.checked)}
-                  />
-                  <span>Crear macro</span>
-                </label>
-
-                {macro && (
-                  <div className="macro-panel">
-                    <label className="field-stack">
-                      <span className="field-label">Pausa antes del paso (ms)</span>
-                      <input
-                        type="number"
-                        min="0"
-                        max="10000"
-                        value={delay}
-                        onChange={(e) => setDelay(e.target.value)}
-                      />
-                    </label>
-                    {steps.length > 0 && (
-                      <ol className="macro-steps">
-                        {steps.map((s, i) => (
-                          <li key={i}>
-                            {s.codes.map(nameOf).join(" + ")} <span>({s.delay} ms)</span>
-                          </li>
-                        ))}
-                      </ol>
-                    )}
-                    <div className="btn-row">
-                      <button
-                        className="btn-primary"
-                        disabled={!steps.length}
-                        onClick={() => assign({ type: "macro", steps })}
-                      >
-                        Guardar macro
-                      </button>
-                      <button onClick={() => setSteps([])}>Vaciar pasos</button>
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              <div className="prop-actions">
-                <button onClick={() => assign({ type: "disabled" })}>
-                  Desactivar tecla
-                </button>
-                <button onClick={() => assign(null)}>Restaurar tecla</button>
-              </div>
-            </div>
-          )}
-
-          {error && (
-            <p className="error-banner" role="alert">
-              {error}
-            </p>
-          )}
-        </aside>
-      </main>
+        </div>
+      </div>
     </>
   );
 }

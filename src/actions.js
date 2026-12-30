@@ -9,11 +9,29 @@ export const MEDIA_LABELS = {
   next_track: "Pista siguiente",
 };
 
-export const FKEY_NUMBERS = Array.from({ length: 12 }, (_, i) => 13 + i);
+export const MOUSE_BUTTONS = [
+  { id: "left", label: "Clic izquierdo", protected: true, hint: "Protegido (no modificable)" },
+  { id: "right", label: "Clic derecho" },
+  { id: "middle", label: "Clic central" },
+  { id: "wheel_up", label: "Rueda arriba" },
+  { id: "wheel_down", label: "Rueda abajo" },
+  { id: "x2", label: "Lateral adelante" },
+  { id: "x1", label: "Lateral atrás" },
+];
+
+export const MOUSE_BUTTON_NAMES = Object.fromEntries(
+  MOUSE_BUTTONS.map((b) => [b.id, b.label])
+);
+
+export function mouseButtonLabel(id) {
+  return MOUSE_BUTTON_NAMES[id] ?? id;
+}
 
 export function describeAction(a) {
   if (!a) return "";
   if (a.type === "disabled") return "Desactivada";
+  if (a.type === "radial") return "Rueda de perfiles";
+  if (a.type === "mouse") return mouseButtonLabel(a.button);
   if (a.type === "key") return nameOf(a.code);
   if (a.type === "macro") return `Macro de ${a.steps.length} pasos`;
   if (a.type === "media") return MEDIA_LABELS[a.key] ?? a.key;
@@ -56,6 +74,18 @@ const F7 = 0x41;
 const F8 = 0x42;
 
 export const ACTION_CATEGORIES = [
+  {
+    id: "orynth",
+    label: "Orynth",
+    note: "Acciones propias de Orynth y clics del mouse.",
+    items: [
+      { id: "or_radial", label: "Abrir rueda de perfiles", action: { type: "radial" } },
+      { id: "or_m_right", label: "Clic derecho", action: { type: "mouse", button: "right" } },
+      { id: "or_m_mid", label: "Clic central", action: { type: "mouse", button: "middle" } },
+      { id: "or_m_x2", label: "Botón lateral adelante", action: { type: "mouse", button: "x2" } },
+      { id: "or_m_x1", label: "Botón lateral atrás", action: { type: "mouse", button: "x1" } },
+    ],
+  },
   {
     id: "multimedia",
     label: "Multimedia",
