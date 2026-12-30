@@ -5,6 +5,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ---
 
+## [0.9.0] - 2026-12-29
+
+### Added
+- **Global emergency stop hotkey** (`src-tauri/src/emergency.rs`): registered via `RegisterHotKey` (`Ctrl + Alt + Esc` by default, editable in **Ajustes** with conflict warnings), independent of keyboard and mouse hooks.
+- **Instant macro cancellation & synthetic release** (`src-tauri/src/hook.rs`, `src-tauri/src/engine.rs`): atomic generation counter (`MACRO_GEN`) with `10 ms` chunked cancelable sleeps, tracking and reverse-order release of synthetic scancodes/VKs/mouse buttons (`emergency_stop()`), and `Engine::clear_held()`.
+- **Pause-until-reactivated behavior**: triggering emergency stop via hotkey, tray menu (**Detener todo (emergencia)**), or **Detener todo ahora** sets `enabled = false`, physically unhooks `WH_KEYBOARD_LL`/`WH_MOUSE_LL`, emits `"emergency-stop"`, and displays a persistent banner with **Reactivar remapeo**.
+- 2 new Rust unit tests (`emergency_hotkey_defaults_and_persists`, `clear_held_releases_keyboard_and_mouse_state`) — **20 passed; 0 failed**.
+
+---
+
 ## [0.8.0] - 2026-12-29
 
 ### Added

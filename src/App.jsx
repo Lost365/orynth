@@ -18,7 +18,7 @@ import {
   mouseButtonLabel,
 } from "./actions.js";
 
-const APP_VERSION = "0.8.0";
+const APP_VERSION = "0.9.0";
 
 const DEFAULT_PROFILE_NAMES = [
   "Escritorio",
@@ -270,7 +270,13 @@ export default function App() {
     hotkey: [0x1d, 0x38, 0x39],
     warning: null,
   });
+  const [emergencyStatus, setEmergencyStatus] = useState({
+    registered: true,
+    hotkey: [0x1d, 0x38, 0x01],
+    warning: null,
+  });
   const [capturingHotkey, setCapturingHotkey] = useState(false);
+  const [capturingEmergency, setCapturingEmergency] = useState(false);
   const [unknownPrompt, setUnknownPrompt] = useState(null);
   const [toast, setToast] = useState(null);
   const toastTimerRef = useRef(null);
@@ -316,6 +322,9 @@ export default function App() {
     invoke("get_radial_status")
       .then(setRadialStatus)
       .catch(() => {});
+    invoke("get_emergency_status")
+      .then(setEmergencyStatus)
+      .catch(() => {});
     invoke("get_pointer_state")
       .then(setPointerState)
       .catch(() => {});
@@ -336,6 +345,21 @@ export default function App() {
     const offGames = listen("games-updated", (e) => setGames(e.payload));
     const offHook = listen("hook-status", (e) => setHookStatus(e.payload));
     const offRadial = listen("radial-status", (e) => setRadialStatus(e.payload));
+    const offEmergencyStatus = listen("emergency-status", (e) =>
+      setEmergencyStatus(e.payload)
+    );
+    const offEmergencyStop = listen("emergency-stop", (e) => {
+      const { reason, released_count } = e.payload || {};
+      const origin =
+        reason === "bandeja"
+          ? "Desde la bandeja"
+          : reason === "manual"
+          ? "Acción manual"
+          : "Atajo de emergencia";
+      const extra =
+        released_count > 0 ? ` · ${released_count} liberadas` : "";
+      showToast("Remapeo pausado", `${origin}${extra}`);
+    });
     const offUnknown = listen("unknown-fullscreen", (e) => setUnknownPrompt(e.payload));
     const offSwitched = listen("profile-switched", (e) => {
       const { profile, reason } = e.payload || {};
@@ -378,6 +402,8 @@ export default function App() {
       offGames.then((f) => f());
       offHook.then((f) => f());
       offRadial.then((f) => f());
+      offEmergencyStatus.then((f) => f());
+      offEmergencyStop.then((f) => f());
       offUnknown.then((f) => f());
       offSwitched.then((f) => f());
       offShown.then((f) => f());
@@ -415,6 +441,25 @@ export default function App() {
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
   }, [capturingHotkey]);
+
+  useEffect(() => {
+    if (!capturingEmergency) return;
+    const onKeyDown = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const combo = formatKeyEventToCombo(e);
+      if (!combo) return;
+      setCapturingEmergency(false);
+      invoke("set_emergency_hotkey", { codes: combo })
+        .then((next) => {
+          setStore(next);
+          showToast(formatHotkey(combo), "Atajo de emergencia actualizado");
+        })
+        .catch((err) => setError(String(err)));
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, [capturingEmergency]);
 
   useEffect(() => {
     if (!editingItemId) return;
@@ -1062,6 +1107,20 @@ export default function App() {
         </header>
 
         {/* Contenido principal */}
+        {!hookStatus.enabled && !hookStatus.paused_for_game && (
+          <div className="emergency-banner" role="status">
+            <span>
+              <strong>Remapeo pausado.</strong> Todas las teclas y macros fueron
+              detenidas. Reactiva el remapeo cuando quieras continuar.
+            </span>
+            <button
+              className="btn-compact btn-primary"
+              onClick={() => invoke("set_enabled", { enabled: true })}
+            >
+              Reactivar remapeo
+            </button>
+          </div>
+        )}
         <div className="shell-body">
           {/* Pantalla inicial: Tarjetas de Dispositivos */}
           {tab === "dispositivos" && !editingDevice && (
@@ -2114,6 +2173,49 @@ export default function App() {
                   >
                     Ver guía inicial
                   </button>
+                </div>
+
+                <div className="settings-card">
+                  <h2 className="section-title">Atajo de emergencia</h2>
+                  <div className="hotkey-row">
+                    <span className="hotkey-display">
+                      {capturingEmergency
+                        ? "Pulsa la nueva combinación…"
+                        : formatHotkey(store.settings?.emergency_hotkey)}
+                    </span>
+                    <button
+                      className={capturingEmergency ? "btn-danger" : "btn-primary"}
+                      onClick={() => setCapturingEmergency(!capturingEmergency)}
+                    >
+                      {capturingEmergency ? "Cancelar" : "Cambiar atajo"}
+                    </button>
+                  </div>
+                  {emergencyStatus.warning ? (
+                    <p className="error-inline">{emergencyStatus.warning}</p>
+                  ) : (
+                    <p className="device-status">
+                      Registrado con <code>RegisterHotKey</code>: funciona incluso si el
+                      hook está pausado. Cancela macros en curso, suelta todas las teclas
+                      y botones sintéticos y <strong>deja el remapeo pausado</strong> hasta
+                      que lo reactives.
+                    </p>
+                  )}
+                  <div className="btn-row">
+                    <button
+                      className="btn-danger"
+                      onClick={() => invoke("trigger_emergency_stop")}
+                    >
+                      Detener todo ahora
+                    </button>
+                    {!hookStatus.enabled && !hookStatus.paused_for_game && (
+                      <button
+                        className="btn-primary"
+                        onClick={() => invoke("set_enabled", { enabled: true })}
+                      >
+                        Reactivar remapeo
+                      </button>
+                    )}
+                  </div>
                 </div>
 
                 <div className="settings-card">

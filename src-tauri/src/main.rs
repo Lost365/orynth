@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod devices;
+mod emergency;
 mod engine;
 mod games;
 mod hook;
@@ -57,6 +58,35 @@ fn file(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(dir.join("profiles.json"))
 }
 
+#[derive(Clone, Serialize)]
+struct EmergencyStopEvent {
+    reason: String,
+    released_count: u32,
+}
+
+pub fn apply_emergency_pause(app: &AppHandle, reason: &str) -> u32 {
+    let released_synth = hook::emergency_stop();
+    let cleared_held = {
+        let state = app.state::<Shared>();
+        let mut e = state.lock().unwrap();
+        let c = e.clear_held() as u32;
+        e.enabled = false;
+        c
+    };
+    hook::set_installed(false);
+    refresh(app);
+    emit_hook_status(app);
+    let total = released_synth.max(cleared_held);
+    let _ = app.emit(
+        "emergency-stop",
+        EmergencyStopEvent {
+            reason: reason.to_string(),
+            released_count: total,
+        },
+    );
+    total
+}
+
 fn menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     let (store, enabled, paused_exe) = {
         let state = app.state::<Shared>();
@@ -84,6 +114,13 @@ fn menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
         )?)?;
     }
     m.append(&CheckMenuItem::with_id(app, "auto", "Iniciar con Windows", true, auto, None::<&str>)?)?;
+    m.append(&MenuItem::with_id(
+        app,
+        "emergency",
+        "Detener todo (emergencia)",
+        true,
+        None::<&str>,
+    )?)?;
     m.append(&MenuItem::with_id(app, "quit", "Salir", true, None::<&str>)?)?;
     Ok(m)
 }
@@ -290,6 +327,26 @@ fn get_radial_status() -> radial::RadialStatus {
 }
 
 #[tauri::command]
+fn set_emergency_hotkey(app: AppHandle, codes: Vec<u16>) -> Result<Store, String> {
+    let store = mutate_store(&app, |s| {
+        s.settings.emergency_hotkey = codes.clone();
+        Ok(())
+    })?;
+    emergency::update_hotkey(codes);
+    Ok(store)
+}
+
+#[tauri::command]
+fn get_emergency_status() -> emergency::EmergencyStatus {
+    emergency::current_status()
+}
+
+#[tauri::command]
+fn trigger_emergency_stop(app: AppHandle) -> u32 {
+    apply_emergency_pause(&app, "manual")
+}
+
+#[tauri::command]
 fn get_hook_status(engine: State<Shared>) -> HookStatus {
     let e = engine.lock().unwrap();
     HookStatus {
@@ -424,6 +481,9 @@ fn show(app: &AppHandle) {
 fn on_menu(app: &AppHandle, id: &str) {
     match id {
         "open" => show(app),
+        "emergency" => {
+            apply_emergency_pause(app, "bandeja");
+        }
         "quit" => {
             pointer::restore_on_exit(app);
             app.exit(0);
@@ -645,6 +705,9 @@ fn main() {
             set_animations_enabled,
             set_radial_hotkey,
             get_radial_status,
+            set_emergency_hotkey,
+            get_emergency_status,
+            trigger_emergency_stop,
             get_hook_status,
             get_preset_icons,
             detect_games,
@@ -679,6 +742,7 @@ fn main() {
                 }
             }
             let initial_hotkey = store.settings.radial_hotkey.clone();
+            let initial_emergency_hotkey = store.settings.emergency_hotkey.clone();
             let engine: Shared = Arc::new(Mutex::new(Engine::new(store)));
             let auto_state: SharedAuto = Arc::new(Mutex::new(AutoSwitchState::default()));
             let games_cache: SharedGames = Arc::new(Mutex::new(Vec::new()));
@@ -697,6 +761,7 @@ fn main() {
             hook::start(engine.clone());
             devices::start_hotplug_monitor(app.handle().clone());
             radial::start(app.handle().clone(), initial_hotkey);
+            emergency::start(app.handle().clone(), initial_emergency_hotkey);
             start_game_monitor(
                 app.handle().clone(),
                 engine,

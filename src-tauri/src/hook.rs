@@ -5,7 +5,7 @@ use crate::{
 use std::{
     ptr::null_mut,
     sync::{
-        atomic::{AtomicBool, AtomicU32, Ordering},
+        atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering},
         Arc, Mutex, OnceLock,
     },
     thread,
@@ -24,6 +24,63 @@ const WM_ORYN_UNINSTALL: u32 = WM_APP + 11;
 static ENGINE: OnceLock<Arc<Mutex<Engine>>> = OnceLock::new();
 static HOOK_THREAD_ID: AtomicU32 = AtomicU32::new(0);
 static HOOK_INSTALLED: AtomicBool = AtomicBool::new(false);
+static MACRO_GEN: AtomicU64 = AtomicU64::new(1);
+static HELD_SCANCODES: OnceLock<Mutex<Vec<u16>>> = OnceLock::new();
+static HELD_VKS: OnceLock<Mutex<Vec<(u16, bool)>>> = OnceLock::new();
+static HELD_MOUSE: OnceLock<Mutex<Vec<MouseButton>>> = OnceLock::new();
+
+fn held_scancodes() -> &'static Mutex<Vec<u16>> {
+    HELD_SCANCODES.get_or_init(|| Mutex::new(Vec::new()))
+}
+
+fn held_vks() -> &'static Mutex<Vec<(u16, bool)>> {
+    HELD_VKS.get_or_init(|| Mutex::new(Vec::new()))
+}
+
+fn held_mouse() -> &'static Mutex<Vec<MouseButton>> {
+    HELD_MOUSE.get_or_init(|| Mutex::new(Vec::new()))
+}
+
+fn track_scancodes(codes: &[u16], down: bool) {
+    if let Ok(mut list) = held_scancodes().lock() {
+        for &c in codes {
+            if down {
+                if !list.contains(&c) {
+                    list.push(c);
+                }
+            } else {
+                list.retain(|&x| x != c);
+            }
+        }
+    }
+}
+
+fn track_vk(vk: u16, extended: bool, down: bool) {
+    if let Ok(mut list) = held_vks().lock() {
+        if down {
+            if !list.iter().any(|&(v, e)| v == vk && e == extended) {
+                list.push((vk, extended));
+            }
+        } else {
+            list.retain(|&(v, e)| !(v == vk && e == extended));
+        }
+    }
+}
+
+fn track_mouse(button: MouseButton, down: bool) {
+    if matches!(button, MouseButton::WheelUp | MouseButton::WheelDown) {
+        return;
+    }
+    if let Ok(mut list) = held_mouse().lock() {
+        if down {
+            if !list.contains(&button) {
+                list.push(button);
+            }
+        } else {
+            list.retain(|&b| b != button);
+        }
+    }
+}
 
 fn send_scancodes(codes: &[u16], down: bool) {
     let mut inputs: Vec<INPUT> = codes
@@ -56,6 +113,7 @@ fn send_scancodes(codes: &[u16], down: bool) {
     if !down {
         inputs.reverse(); // soltar en orden inverso
     }
+    track_scancodes(codes, down);
     unsafe {
         SendInput(
             inputs.len() as u32,
@@ -73,6 +131,7 @@ fn send_vk(vk: u16, extended: bool, down: bool) {
     if !down {
         flags |= KEYEVENTF_KEYUP;
     }
+    track_vk(vk, extended, down);
     let input = INPUT {
         r#type: INPUT_KEYBOARD,
         Anonymous: INPUT_0 {
@@ -154,6 +213,7 @@ fn send_mouse_button(button: MouseButton, down: bool) {
             (MOUSEEVENTF_WHEEL, (-120i32) as u32)
         }
     };
+    track_mouse(button, down);
     let input = INPUT {
         r#type: INPUT_MOUSE,
         Anonymous: INPUT_0 {
@@ -170,15 +230,65 @@ fn send_mouse_button(button: MouseButton, down: bool) {
     unsafe { SendInput(1, &input, std::mem::size_of::<INPUT>() as i32) };
 }
 
+fn sleep_cancelable(ms: u64, gen: u64) -> bool {
+    let mut remaining = ms.min(10_000);
+    while remaining > 0 {
+        if MACRO_GEN.load(Ordering::SeqCst) != gen {
+            return false;
+        }
+        let chunk = remaining.min(10);
+        thread::sleep(Duration::from_millis(chunk));
+        remaining -= chunk;
+    }
+    MACRO_GEN.load(Ordering::SeqCst) == gen
+}
+
 fn play(steps: Vec<Step>) {
+    let gen = MACRO_GEN.load(Ordering::SeqCst);
     // En otro hilo: el callback del hook no puede esperar.
     thread::spawn(move || {
         for s in steps {
-            thread::sleep(Duration::from_millis(s.delay.min(10_000)));
+            if !sleep_cancelable(s.delay, gen) {
+                return;
+            }
+            if MACRO_GEN.load(Ordering::SeqCst) != gen {
+                return;
+            }
             send_scancodes(&s.codes, true);
             send_scancodes(&s.codes, false);
         }
     });
+}
+
+/// Cancela todas las macros activas y suelta cualquier tecla, VK o botón de mouse sintético.
+pub fn emergency_stop() -> u32 {
+    MACRO_GEN.fetch_add(1, Ordering::SeqCst);
+
+    let scs: Vec<u16> = held_scancodes()
+        .lock()
+        .map(|mut v| std::mem::take(&mut *v))
+        .unwrap_or_default();
+    let vks: Vec<(u16, bool)> = held_vks()
+        .lock()
+        .map(|mut v| std::mem::take(&mut *v))
+        .unwrap_or_default();
+    let btns: Vec<MouseButton> = held_mouse()
+        .lock()
+        .map(|mut v| std::mem::take(&mut *v))
+        .unwrap_or_default();
+
+    let count = (scs.len() + vks.len() + btns.len()) as u32;
+
+    if !scs.is_empty() {
+        send_scancodes(&scs, false);
+    }
+    for (vk, ext) in vks.into_iter().rev() {
+        send_vk(vk, ext, false);
+    }
+    for btn in btns.into_iter().rev() {
+        send_mouse_button(btn, false);
+    }
+    count
 }
 
 fn dispatch_action(action: Action, down: bool, repeat: bool) {
@@ -341,6 +451,7 @@ unsafe fn uninstall_hooks(kbd: &mut HHOOK, mouse: &mut HHOOK) {
         *mouse = null_mut();
     }
     HOOK_INSTALLED.store(false, Ordering::SeqCst);
+    emergency_stop();
 }
 
 pub fn start(engine: Arc<Mutex<Engine>>) {

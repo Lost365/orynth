@@ -109,6 +109,8 @@ pub struct Settings {
     pub paused_game_exes: Vec<String>,
     /// Atajo global de la rueda de perfiles (scan codes). Por defecto: Ctrl + Alt + Espacio.
     pub radial_hotkey: Vec<u16>,
+    /// Atajo global de emergencia (detiene macros, suelta teclas y pausa remapeo). Por defecto: Ctrl + Alt + Esc.
+    pub emergency_hotkey: Vec<u16>,
     /// Nombres personalizados por el usuario para dispositivos (por `ContainerId`).
     pub device_aliases: BTreeMap<String, String>,
     /// Layout de teclado elegido por el usuario (por `ContainerId`): tkl, ansi104, 75, 60, iso_la.
@@ -126,6 +128,7 @@ impl Default for Settings {
             ignored_game_exes: Vec::new(),
             paused_game_exes: Vec::new(),
             radial_hotkey: vec![0x1d, 0x38, 0x39], // Ctrl + Alt + Espacio
+            emergency_hotkey: vec![0x1d, 0x38, 0x01], // Ctrl + Alt + Esc
             device_aliases: BTreeMap::new(),
             device_layouts: BTreeMap::new(),
             onboarding_done: false,
@@ -957,6 +960,14 @@ impl Engine {
             .get(&button)
             .cloned()
     }
+
+    /// Limpia todas las teclas y botones registrados como presionados (parada de emergencia).
+    pub fn clear_held(&mut self) -> usize {
+        let count = self.held.len() + self.held_mouse.len();
+        self.held.clear();
+        self.held_mouse.clear();
+        count
+    }
 }
 
 #[cfg(test)]
@@ -1311,5 +1322,40 @@ mod tests {
         assert!(!store.settings.onboarding_done);
         store.set_onboarding_done(true);
         assert!(store.settings.onboarding_done);
+    }
+
+    #[test]
+    fn emergency_hotkey_defaults_and_persists() {
+        let store = Store::default();
+        assert_eq!(store.settings.emergency_hotkey, vec![0x1d, 0x38, 0x01]);
+        let json = serde_json::to_string(&store).unwrap();
+        let decoded: Store = serde_json::from_str(&json).unwrap();
+        assert_eq!(decoded.settings.emergency_hotkey, vec![0x1d, 0x38, 0x01]);
+
+        // Compatibilidad con profiles.json antiguo sin emergency_hotkey
+        let legacy = r#"{"active":"Escritorio","profiles":{"Escritorio":{}}}"#;
+        let legacy_store: Store = serde_json::from_str(legacy).unwrap();
+        assert_eq!(legacy_store.settings.emergency_hotkey, vec![0x1d, 0x38, 0x01]);
+    }
+
+    #[test]
+    fn clear_held_releases_keyboard_and_mouse_state() {
+        let mut store = Store::default();
+        store
+            .profiles
+            .get_mut("Escritorio")
+            .unwrap()
+            .insert(0x3b, Action::Key { code: 0x01 });
+        store
+            .set_mouse_action("Escritorio", MouseButton::X1, Some(Action::Key { code: 0x02 }))
+            .unwrap();
+        let mut engine = Engine::new(store);
+
+        assert!(engine.resolve(0x3b, true).is_some());
+        assert!(engine.resolve_mouse(MouseButton::X1, true).is_some());
+        assert_eq!(engine.clear_held(), 2);
+        assert!(engine.resolve(0x3b, false).is_none());
+        assert!(engine.resolve_mouse(MouseButton::X1, false).is_none());
+        assert_eq!(engine.clear_held(), 0);
     }
 }

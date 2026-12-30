@@ -4,7 +4,7 @@
   <h3>Utilidad de código abierto para remapear teclados en Windows con interfaz 3D, detección automática de juegos y selector radial.</h3>
 
   <p>
-    <img src="https://img.shields.io/badge/versi%C3%B3n-0.8.0-7a3aea?style=flat-square" alt="Versión 0.8.0" />
+    <img src="https://img.shields.io/badge/versi%C3%B3n-0.9.0-7a3aea?style=flat-square" alt="Versión 0.9.0" />
     <img src="https://img.shields.io/badge/licencia-MIT%20(Open%20Source)-4ad08a?style=flat-square" alt="Licencia MIT" />
     <img src="https://img.shields.io/badge/plataforma-Windows%2010%2F11%20x64-1a1a22?style=flat-square" alt="Windows 10/11 x64" />
     <img src="https://img.shields.io/badge/Tauri-2-24C8DB?style=flat-square" alt="Tauri 2" />
@@ -28,6 +28,7 @@ La rama `main` está protegida en GitHub: ningún cambio se integra ni modifica 
 
 ## Características principales
 
+- **Atajo global de emergencia (pausa y liberación total):** `Ctrl + Alt + Esc` (editable, registrado vía `RegisterHotKey` e independiente de los hooks) cancela al instante las macros en ejecución (`AtomicU64` + esperas cancelables de `10 ms`), suelta en orden inverso todas las teclas, modificadores, teclas multimedia y botones de mouse sintéticos, limpia `held`/`held_mouse` y **deja el remapeo pausado** hasta que lo reactives manualmente. Disponible también desde la bandeja del sistema y desde **Ajustes**.
 - **Layouts por teclado y catálogo completo de teclas:** **ANSI 104**, **TKL (80%)**, **75%**, **60%** e **ISO Latinoamericano (con Ñ y `<>`)**, elegibles individualmente por teclado desde **Dispositivos** y persistidos por `ContainerId` (`device_layouts`). Todas las teclas asignables, incluidas `Impr Pant` (`0x137`), `Bloq Despl` (`0x46`), `Pausa` (`0x45`), teclado numérico completo y `<>` ISO (`0x56`), manteniendo `AltGr` (`0x138`) intacto.
 - **Escáner con corrección de perspectiva y edición directa:** modo de **4 esquinas** arrastrables (`cv.getPerspectiveTransform` + `cv.warpPerspective` en el Web Worker local sin repetir la foto), arrastre para **mover** cajas, esquina inferior derecha para **redimensionar**, añadir y borrar cajas manualmente.
 - **Renombrar, exportar e importar perfiles:** renombrado atómico (`profiles`, `mouse_profiles`, `profile_meta`, `active`), exportación a `.json` versionado (`orynth-profile` v1) e importación con validación estricta (formato, versión, scan codes, combos, macros y rechazo del clic izquierdo).
@@ -161,7 +162,13 @@ Todos los perfiles usan exclusivamente teclas `F1–F12` como disparadores:
 
 Consulta el registro estructurado completo en [CHANGELOG.md](CHANGELOG.md).
 
-### v0.8.0 — `2026-12-29` *(Última)*
+### v0.9.0 — `2026-12-29` *(Última)*
+- **Atajo global de emergencia (`src-tauri/src/emergency.rs`):** registrado con `RegisterHotKey` (`Ctrl + Alt + Esc` por defecto, editable en **Ajustes** con aviso si está ocupado). Independiente de los hooks de teclado y mouse, por lo que sigue funcionando aunque estén pausados o bloqueados.
+- **Cancelación real de macros y liberación total (`src-tauri/src/hook.rs`, `src-tauri/src/engine.rs`):** contador atómico `MACRO_GEN` (`AtomicU64`) con esperas fragmentadas de `10 ms` (`sleep_cancelable`), seguimiento de scancodes/VKs/botones sintéticos pulsados para soltarlos en orden inverso en `emergency_stop()`, y `Engine::clear_held()` para limpiar `held` y `held_mouse`.
+- **Pausa hasta reactivación manual:** al activarse (por atajo global, menú de bandeja **«Detener todo (emergencia)»** o botón **«Detener todo ahora»**), establece `enabled = false`, desinstala físicamente los hooks (`UnhookWindowsHookEx`), emite `"emergency-stop"` y muestra un banner superior con botón **«Reactivar remapeo»**.
+- **Pruebas:** `cargo test` ampliado a 20 pruebas unitarias (`emergency_hotkey_defaults_and_persists`, `clear_held_releases_keyboard_and_mouse_state`).
+
+### v0.8.0 — `2026-12-29`
 - **Layouts por teclado y catálogo completo de teclas (`src/layout.js`, `src/Keyboard3D.jsx`, `src-tauri/src/engine.rs`):** soporte para **TKL (80%)**, **ANSI 104 (completo)**, **75%**, **60%** e **ISO Latinoamericano (con Ñ y `<>`)**, elegibles individualmente por teclado desde **Dispositivos** y el encabezado del editor, persistidos por `ContainerId` (`device_layouts`). Añadidas `Impr Pant` (`0x137`, `PrintScreen`), `Bloq Despl` (`0x46`, `ScrollLock`) y `Pausa` (`0x45`, `Pause`) junto a `<>` ISO (`0x56`) y los 17 controles del teclado numérico, manteniendo `AltGr` (`0x138`) intacto.
 - **Escáner con corrección de perspectiva y edición directa (`public/detect.worker.js`, `src/detect.js`, `src/Scanner.jsx`):** cuadrilátero de 4 esquinas arrastrables (`SI → SD → ID → II`) transformado con `cv.getPerspectiveTransform` + `cv.warpPerspective` en el Web Worker local y re-detectado sin repetir la foto; arrastre para mover cajas, tirador inferior derecho para redimensionar, añadir y borrar cajas.
 - **Renombrar, exportar e importar perfiles (`src-tauri/src/engine.rs`, `src-tauri/src/main.rs`, `src/App.jsx`):** `rename_profile` atómico sobre `profiles`, `mouse_profiles`, `profile_meta` y `active`; `export_profile` (JSON versionado `orynth-profile` v1); e `import_profile` con validación estricta (formato, versión, scan codes, combos, macros y rechazo del clic izquierdo).
@@ -223,8 +230,8 @@ Consulta el registro estructurado completo en [CHANGELOG.md](CHANGELOG.md).
 
 Los instaladores oficiales para Windows (`.exe` NSIS) se publican en la sección **Releases** de GitHub (no se almacenan binarios dentro del historial de Git):
 
-- Última versión: **[`Orynth_0.8.0_x64-setup.exe`](https://github.com/Lost365/orynth/releases/download/v0.8.0/Orynth_0.8.0_x64-setup.exe)** · ([Release `v0.8.0`](https://github.com/Lost365/orynth/releases/tag/v0.8.0))
-- Versiones anteriores: **[`v0.7.0`](https://github.com/Lost365/orynth/releases/tag/v0.7.0)** · **[`v0.6.0`](https://github.com/Lost365/orynth/releases/tag/v0.6.0)** · **[`v0.5.0`](https://github.com/Lost365/orynth/releases/tag/v0.5.0)** · **[`v0.3.1`](https://github.com/Lost365/orynth/releases/tag/v0.3.1)** · **[`v0.3.0`](https://github.com/Lost365/orynth/releases/tag/v0.3.0)** · **[`v0.2.0`](https://github.com/Lost365/orynth/releases/tag/v0.2.0)** · **[`v0.1.0` (fuente)](https://github.com/Lost365/orynth/releases/tag/v0.1.0)**
+- Última versión: **[`Orynth_0.9.0_x64-setup.exe`](https://github.com/Lost365/orynth/releases/download/v0.9.0/Orynth_0.9.0_x64-setup.exe)** · ([Release `v0.9.0`](https://github.com/Lost365/orynth/releases/tag/v0.9.0))
+- Versiones anteriores: **[`v0.8.0`](https://github.com/Lost365/orynth/releases/tag/v0.8.0)** · **[`v0.7.0`](https://github.com/Lost365/orynth/releases/tag/v0.7.0)** · **[`v0.6.0`](https://github.com/Lost365/orynth/releases/tag/v0.6.0)** · **[`v0.5.0`](https://github.com/Lost365/orynth/releases/tag/v0.5.0)** · **[`v0.3.1`](https://github.com/Lost365/orynth/releases/tag/v0.3.1)** · **[`v0.3.0`](https://github.com/Lost365/orynth/releases/tag/v0.3.0)** · **[`v0.2.0`](https://github.com/Lost365/orynth/releases/tag/v0.2.0)** · **[`v0.1.0` (fuente)](https://github.com/Lost365/orynth/releases/tag/v0.1.0)**
 
 > **Consejo:** activa *Iniciar con Windows* únicamente desde la versión instalada, no desde `tauri dev`.
 
