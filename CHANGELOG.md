@@ -5,6 +5,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ---
 
+## [0.10.0] - 2026-12-29
+
+### Added
+- **Live macro recorder** (`src/MacroRecorder.jsx`, `src/App.jsx`, `src/styles.css`): integrated into both keyboard and mouse editors using the existing `Action::Macro { steps }` format.
+- **Privacy & explicit recording state**: only captures while the user clicks **Grabar**, displays a pulsing red **Grabando…** indicator, warns explicitly **not to record passwords**, and keeps all captured steps strictly in memory (nothing saved outside the macro).
+- **Editable pauses & step timeline**: captures real delays between keystrokes (`0–10 000 ms`) and modifier combinations; allows editing each step's delay (`ms`), reordering steps (`↑`/`↓`), and deleting individual steps.
+- **Emergency stop integration**: triggering emergency stop (`"emergency-stop"` event) immediately stops any active macro recording and shows a notice.
+
+---
+
 ## [0.9.0] - 2026-12-29
 
 ### Added

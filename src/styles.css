@@ -2497,3 +2497,127 @@ button:not(.btn-primary):not(.btn-danger):not(.nav-tab.on):not(.exe-remove):hove
 .emergency-banner strong {
   color: #fff;
 }
+
+/* =========================================================
+   v0.10.0 — Grabador de macros con pausas editables
+   ========================================================= */
+
+.macro-recorder {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.macro-recorder.is-recording {
+  border-radius: 8px;
+  outline: 1px solid rgba(235, 76, 98, 0.6);
+  outline-offset: 4px;
+}
+
+.macro-privacy-note {
+  margin: 0;
+  padding: 7px 9px;
+  border-radius: 6px;
+  background: rgba(235, 76, 98, 0.08);
+  border: 1px solid rgba(235, 76, 98, 0.28);
+  font-size: 11px;
+  color: #e6d6da;
+  line-height: 1.38;
+}
+
+.macro-emerg-note {
+  margin: 0;
+  font-size: 11.5px;
+  color: #d8c8ff;
+}
+
+.macro-rec-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.rec-indicator {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #ff8e9e;
+}
+
+.rec-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #eb4c62;
+  animation: recPulse 1s ease-in-out infinite;
+}
+
+@keyframes recPulse {
+  0%, 100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.4;
+    transform: scale(0.82);
+  }
+}
+
+.macro-edit-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+.macro-edit-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 7px;
+  border-radius: 6px;
+  background: rgba(16, 16, 22, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.macro-step-keys {
+  font-size: 11.5px;
+  color: #f4f3f8;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.macro-delay-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 11px;
+  color: var(--mute);
+}
+
+.macro-delay-field input {
+  width: 58px;
+  padding: 2px 5px;
+  font-size: 11.5px;
+  text-align: right;
+}
+
+.macro-step-btns {
+  display: inline-flex;
+  gap: 2px;
+}
+
+.macro-step-btns button {
+  padding: 2px 5px;
+  font-size: 11px;
+  line-height: 1.2;
+}

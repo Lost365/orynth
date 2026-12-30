@@ -6,6 +6,7 @@ import Scanner from "./Scanner.jsx";
 import Keyboard3D from "./Keyboard3D.jsx";
 import Mouse3D from "./Mouse3D.jsx";
 import DevicePreview3D from "./DevicePreview3D.jsx";
+import MacroRecorder from "./MacroRecorder.jsx";
 import wordmark from "./assets/wordmark.png";
 import appIcon from "./assets/app-icon.png";
 import { ROWS, KEYS, CODES, MODS, LAYOUT_OPTIONS, buildLayout, nameOf } from "./layout.js";
@@ -18,7 +19,7 @@ import {
   mouseButtonLabel,
 } from "./actions.js";
 
-const APP_VERSION = "0.9.0";
+const APP_VERSION = "0.10.0";
 
 const DEFAULT_PROFILE_NAMES = [
   "Escritorio",
@@ -277,6 +278,7 @@ export default function App() {
   });
   const [capturingHotkey, setCapturingHotkey] = useState(false);
   const [capturingEmergency, setCapturingEmergency] = useState(false);
+  const [emergencySeq, setEmergencySeq] = useState(0);
   const [unknownPrompt, setUnknownPrompt] = useState(null);
   const [toast, setToast] = useState(null);
   const toastTimerRef = useRef(null);
@@ -349,6 +351,7 @@ export default function App() {
       setEmergencyStatus(e.payload)
     );
     const offEmergencyStop = listen("emergency-stop", (e) => {
+      setEmergencySeq((n) => n + 1);
       const { reason, released_count } = e.payload || {};
       const origin =
         reason === "bandeja"
@@ -1429,35 +1432,14 @@ export default function App() {
 
                       {macro && (
                         <div className="macro-panel">
-                          <label className="field-stack">
-                            <span className="field-label">Pausa antes del paso (ms)</span>
-                            <input
-                              type="number"
-                              min="0"
-                              max="10000"
-                              value={delay}
-                              onChange={(e) => setDelay(e.target.value)}
-                            />
-                          </label>
-                          {steps.length > 0 && (
-                            <ol className="macro-steps">
-                              {steps.map((s, i) => (
-                                <li key={i}>
-                                  {s.codes.map(nameOf).join(" + ")} <span>({s.delay} ms)</span>
-                                </li>
-                              ))}
-                            </ol>
-                          )}
-                          <div className="btn-row">
-                            <button
-                              className="btn-primary"
-                              disabled={!steps.length}
-                              onClick={() => assign({ type: "macro", steps })}
-                            >
-                              Guardar macro
-                            </button>
-                            <button onClick={() => setSteps([])}>Vaciar pasos</button>
-                          </div>
+                          <MacroRecorder
+                            steps={steps}
+                            setSteps={setSteps}
+                            stopSignal={emergencySeq}
+                            onSave={(recorded) =>
+                              assign({ type: "macro", steps: recorded })
+                            }
+                          />
                         </div>
                       )}
                     </div>
@@ -1717,35 +1699,14 @@ export default function App() {
 
                       {macro && (
                         <div className="macro-panel">
-                          <label className="field-stack">
-                            <span className="field-label">Pausa antes del paso (ms)</span>
-                            <input
-                              type="number"
-                              min="0"
-                              max="10000"
-                              value={delay}
-                              onChange={(e) => setDelay(e.target.value)}
-                            />
-                          </label>
-                          {steps.length > 0 && (
-                            <ol className="macro-steps">
-                              {steps.map((s, i) => (
-                                <li key={i}>
-                                  {s.codes.map(nameOf).join(" + ")} <span>({s.delay} ms)</span>
-                                </li>
-                              ))}
-                            </ol>
-                          )}
-                          <div className="btn-row">
-                            <button
-                              className="btn-primary"
-                              disabled={!steps.length}
-                              onClick={() => assignMouse({ type: "macro", steps })}
-                            >
-                              Guardar macro
-                            </button>
-                            <button onClick={() => setSteps([])}>Vaciar pasos</button>
-                          </div>
+                          <MacroRecorder
+                            steps={steps}
+                            setSteps={setSteps}
+                            stopSignal={emergencySeq}
+                            onSave={(recorded) =>
+                              assignMouse({ type: "macro", steps: recorded })
+                            }
+                          />
                         </div>
                       )}
                     </div>
