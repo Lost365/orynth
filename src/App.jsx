@@ -19,7 +19,7 @@ import {
   mouseButtonLabel,
 } from "./actions.js";
 
-const APP_VERSION = "0.11.0";
+const APP_VERSION = "0.12.0";
 
 const DEFAULT_PROFILE_NAMES = [
   "Escritorio",
@@ -271,13 +271,23 @@ export default function App() {
     hotkey: [0x1d, 0x38, 0x39],
     warning: null,
   });
+  const [actionWheelStatus, setActionWheelStatus] = useState({
+    registered: true,
+    hotkey: [0x1d, 0x38, 0x1e],
+    warning: null,
+  });
   const [emergencyStatus, setEmergencyStatus] = useState({
     registered: true,
     hotkey: [0x1d, 0x38, 0x01],
     warning: null,
   });
   const [capturingHotkey, setCapturingHotkey] = useState(false);
+  const [capturingActionHotkey, setCapturingActionHotkey] = useState(false);
   const [capturingEmergency, setCapturingEmergency] = useState(false);
+  const [programConfirm, setProgramConfirm] = useState(null);
+  const [newWheelLabel, setNewWheelLabel] = useState("");
+  const [newWheelType, setNewWheelType] = useState("media");
+  const [newWheelValue, setNewWheelValue] = useState("play_pause");
   const [emergencySeq, setEmergencySeq] = useState(0);
   const [tapHoldOn, setTapHoldOn] = useState(false);
   const [tapCode, setTapCode] = useState("1"); // Esc
@@ -328,6 +338,9 @@ export default function App() {
     invoke("get_radial_status")
       .then(setRadialStatus)
       .catch(() => {});
+    invoke("get_action_wheel_status")
+      .then(setActionWheelStatus)
+      .catch(() => {});
     invoke("get_emergency_status")
       .then(setEmergencyStatus)
       .catch(() => {});
@@ -351,6 +364,12 @@ export default function App() {
     const offGames = listen("games-updated", (e) => setGames(e.payload));
     const offHook = listen("hook-status", (e) => setHookStatus(e.payload));
     const offRadial = listen("radial-status", (e) => setRadialStatus(e.payload));
+    const offActionWheelStatus = listen("action-wheel-status", (e) =>
+      setActionWheelStatus(e.payload)
+    );
+    const offProgramConfirm = listen("program-confirm-required", (e) =>
+      setProgramConfirm(e.payload)
+    );
     const offEmergencyStatus = listen("emergency-status", (e) =>
       setEmergencyStatus(e.payload)
     );
@@ -409,6 +428,8 @@ export default function App() {
       offGames.then((f) => f());
       offHook.then((f) => f());
       offRadial.then((f) => f());
+      offActionWheelStatus.then((f) => f());
+      offProgramConfirm.then((f) => f());
       offEmergencyStatus.then((f) => f());
       offEmergencyStop.then((f) => f());
       offUnknown.then((f) => f());
@@ -448,6 +469,29 @@ export default function App() {
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
   }, [capturingHotkey]);
+
+  useEffect(() => {
+    if (!capturingActionHotkey) return;
+    const onKeyDown = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.key === "Escape") {
+        setCapturingActionHotkey(false);
+        return;
+      }
+      const combo = formatKeyEventToCombo(e);
+      if (!combo) return;
+      setCapturingActionHotkey(false);
+      invoke("set_action_wheel_hotkey", { codes: combo })
+        .then((next) => {
+          setStore(next);
+          showToast(formatHotkey(combo), "Atajo de la rueda de acciones actualizado");
+        })
+        .catch((err) => setError(String(err)));
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, [capturingActionHotkey]);
 
   useEffect(() => {
     if (!capturingEmergency) return;
@@ -832,6 +876,39 @@ export default function App() {
             <div className="toast-text">
               <strong>{toast.title}</strong>
               {toast.subtitle && <span>{toast.subtitle}</span>}
+            </div>
+          </div>
+        )}
+
+        {programConfirm && (
+          <div className="modal-backdrop" role="dialog" aria-modal="true">
+            <div className="modal-card">
+              <h3 className="modal-title">Confirmar programa importado</h3>
+              <p className="modal-text">
+                La acción <strong>{programConfirm.label}</strong> proviene de un perfil
+                importado y quiere abrir este programa:
+              </p>
+              <p className="anticheat-note">
+                <code>{programConfirm.path}</code>
+              </p>
+              <div className="modal-actions">
+                <button onClick={() => setProgramConfirm(null)}>Cancelar</button>
+                <button
+                  className="btn-primary"
+                  onClick={() => {
+                    const id = programConfirm.id;
+                    setProgramConfirm(null);
+                    invoke("confirm_and_run_program", { id })
+                      .then((next) => {
+                        setStore(next);
+                        showToast(programConfirm.label, "Programa confirmado y abierto");
+                      })
+                      .catch((e) => setError(String(e)));
+                  }}
+                >
+                  Confiar y abrir
+                </button>
+              </div>
             </div>
           </div>
         )}
@@ -2330,6 +2407,126 @@ export default function App() {
                         Reactivar remapeo
                       </button>
                     )}
+                  </div>
+                </div>
+
+                <div className="settings-card">
+                  <h2 className="section-title">Rueda de acciones</h2>
+                  <div className="hotkey-row">
+                    <span className="hotkey-display">
+                      {capturingActionHotkey
+                        ? "Pulsa la nueva combinación…"
+                        : formatHotkey(store.settings?.action_wheel_hotkey)}
+                    </span>
+                    <button
+                      className={capturingActionHotkey ? "btn-danger" : "btn-primary"}
+                      onClick={() => setCapturingActionHotkey(!capturingActionHotkey)}
+                    >
+                      {capturingActionHotkey ? "Cancelar" : "Cambiar atajo"}
+                    </button>
+                  </div>
+                  {actionWheelStatus.warning ? (
+                    <p className="error-inline">{actionWheelStatus.warning}</p>
+                  ) : (
+                    <p className="device-status">
+                      Rueda independiente para <strong>multimedia, programas y macros</strong>.
+                      Los programas importados requieren confirmación antes de abrirse.
+                    </p>
+                  )}
+
+                  <div className="bindings-list">
+                    {(store.settings?.action_wheel ?? []).map((item) => (
+                      <div key={item.id} className="binding-row">
+                        <strong>
+                          {item.label}
+                          {!item.trusted && item.kind?.type === "program" ? " (Sin confirmar)" : ""}
+                        </strong>
+                        <div className="btn-row">
+                          {!item.trusted && item.kind?.type === "program" && (
+                            <button
+                              className="btn-compact btn-primary"
+                              onClick={() =>
+                                invoke("confirm_and_run_program", { id: item.id })
+                                  .then(setStore)
+                                  .catch((e) => setError(String(e)))
+                              }
+                            >
+                              Confiar
+                            </button>
+                          )}
+                          <button
+                            className="btn-compact"
+                            onClick={() => {
+                              const next = (store.settings?.action_wheel ?? []).filter(
+                                (x) => x.id !== item.id
+                              );
+                              runStoreCmd("set_action_wheel", { items: next });
+                            }}
+                          >
+                            Quitar
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  <div className="btn-row" style={{ flexWrap: "wrap" }}>
+                    <input
+                      placeholder="Nombre (ej. Calculadora)"
+                      value={newWheelLabel}
+                      onChange={(e) => setNewWheelLabel(e.target.value)}
+                    />
+                    <select
+                      value={newWheelType}
+                      onChange={(e) => {
+                        const t = e.target.value;
+                        setNewWheelType(t);
+                        setNewWheelValue(t === "media" ? "play_pause" : "");
+                      }}
+                    >
+                      <option value="media">Multimedia</option>
+                      <option value="program">Programa (.exe)</option>
+                    </select>
+                    {newWheelType === "media" ? (
+                      <select
+                        value={newWheelValue}
+                        onChange={(e) => setNewWheelValue(e.target.value)}
+                      >
+                        <option value="volume_mute">Silenciar</option>
+                        <option value="volume_down">Volumen -</option>
+                        <option value="volume_up">Volumen +</option>
+                        <option value="prev_track">Anterior</option>
+                        <option value="play_pause">Play / Pausa</option>
+                        <option value="next_track">Siguiente</option>
+                      </select>
+                    ) : (
+                      <input
+                        placeholder="Ruta ej. C:\Windows\System32\calc.exe"
+                        value={newWheelValue}
+                        onChange={(e) => setNewWheelValue(e.target.value)}
+                      />
+                    )}
+                    <button
+                      className="btn-compact btn-primary"
+                      disabled={!newWheelLabel.trim() || !newWheelValue.trim()}
+                      onClick={() => {
+                        const current = store.settings?.action_wheel ?? [];
+                        const item = {
+                          id: `aw-${Date.now()}`,
+                          label: newWheelLabel.trim(),
+                          kind:
+                            newWheelType === "media"
+                              ? { type: "media", key: newWheelValue }
+                              : { type: "program", path: newWheelValue.trim() },
+                          trusted: true,
+                        };
+                        runStoreCmd("set_action_wheel", { items: [...current, item] });
+                        setNewWheelLabel("");
+                        if (newWheelType === "program") setNewWheelValue("");
+                      }}
+                    >
+                      Añadir
+                    </button>
                   </div>
                 </div>
 

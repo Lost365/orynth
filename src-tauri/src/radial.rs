@@ -28,9 +28,11 @@ use windows_sys::Win32::{
 };
 
 const HOTKEY_ID: i32 = 0x4F52;
+const ACTIONS_HOTKEY_ID: i32 = 0x4F41; // "OA"
 const WM_ORYN_REBIND: u32 = WM_APP + 21;
 const WM_ORYN_OPEN_HOLD: u32 = WM_APP + 22;
 const WM_ORYN_OPEN_IMPULSE: u32 = WM_APP + 23;
+const WM_ORYN_REBIND_ACTIONS: u32 = WM_APP + 24;
 
 static THREAD_ID: AtomicU32 = AtomicU32::new(0);
 static ACTIVE_OPEN: AtomicBool = AtomicBool::new(false);
@@ -38,7 +40,14 @@ static HOLD_TRIGGER_DOWN: AtomicBool = AtomicBool::new(false);
 static IMPULSE_CONFIRM: AtomicBool = AtomicBool::new(false);
 static IMPULSE_CANCEL: AtomicBool = AtomicBool::new(false);
 static PENDING_HOTKEY: OnceLock<Mutex<Vec<u16>>> = OnceLock::new();
+static PENDING_ACTIONS_HOTKEY: OnceLock<Mutex<Vec<u16>>> = OnceLock::new();
 static STATUS: OnceLock<Mutex<RadialStatus>> = OnceLock::new();
+static ACTIONS_STATUS: OnceLock<Mutex<RadialStatus>> = OnceLock::new();
+
+#[derive(Clone, Debug, Serialize)]
+struct RadialOpenPayload {
+    mode: String,
+}
 
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct RadialStatus {
@@ -57,12 +66,30 @@ fn status_cell() -> &'static Mutex<RadialStatus> {
     STATUS.get_or_init(|| Mutex::new(RadialStatus::default()))
 }
 
+fn actions_status_cell() -> &'static Mutex<RadialStatus> {
+    ACTIONS_STATUS.get_or_init(|| Mutex::new(RadialStatus::default()))
+}
+
 fn hotkey_cell() -> &'static Mutex<Vec<u16>> {
     PENDING_HOTKEY.get_or_init(|| Mutex::new(vec![0x1d, 0x38, 0x39]))
 }
 
+fn actions_hotkey_cell() -> &'static Mutex<Vec<u16>> {
+    PENDING_ACTIONS_HOTKEY.get_or_init(|| Mutex::new(vec![0x1d, 0x38, 0x1e]))
+}
+
 pub fn current_status() -> RadialStatus {
     status_cell().lock().unwrap().clone()
+}
+
+pub fn current_actions_status() -> RadialStatus {
+    actions_status_cell().lock().unwrap().clone()
+}
+
+/// Cierra inmediatamente cualquiera de las ruedas abiertas (usado por parada de emergencia).
+pub fn force_cancel() {
+    IMPULSE_CANCEL.store(true, Ordering::SeqCst);
+    HOLD_TRIGGER_DOWN.store(false, Ordering::SeqCst);
 }
 
 fn scancode_to_vk(code: u16) -> u32 {
@@ -159,9 +186,16 @@ fn hide_radial(app: &AppHandle) {
     }
 }
 
-fn try_register(app: &AppHandle, codes: &[u16]) -> (bool, Vec<u32>) {
+fn try_register_slot(
+    app: &AppHandle,
+    hotkey_id: i32,
+    codes: &[u16],
+    cell: &Mutex<RadialStatus>,
+    event_name: &str,
+    label: &str,
+) -> (bool, Vec<u32>) {
     unsafe {
-        UnregisterHotKey(null_mut(), HOTKEY_ID);
+        UnregisterHotKey(null_mut(), hotkey_id);
     }
     let Some((mods, vk, all_vks)) = parse_hotkey(codes) else {
         let st = RadialStatus {
@@ -171,12 +205,12 @@ fn try_register(app: &AppHandle, codes: &[u16]) -> (bool, Vec<u32>) {
                 "Atajo no válido: incluye una tecla principal además de Ctrl/Alt/Shift.".into(),
             ),
         };
-        *status_cell().lock().unwrap() = st.clone();
-        let _ = app.emit("radial-status", st);
+        *cell.lock().unwrap() = st.clone();
+        let _ = app.emit(event_name, st);
         return (false, Vec::new());
     };
 
-    let ok = unsafe { RegisterHotKey(null_mut(), HOTKEY_ID, mods, vk) != 0 };
+    let ok = unsafe { RegisterHotKey(null_mut(), hotkey_id, mods, vk) != 0 };
     let st = if ok {
         RadialStatus {
             registered: true,
@@ -187,14 +221,13 @@ fn try_register(app: &AppHandle, codes: &[u16]) -> (bool, Vec<u32>) {
         RadialStatus {
             registered: false,
             hotkey: codes.to_vec(),
-            warning: Some(
-                "El atajo de la rueda ya está ocupado por otra aplicación. Cambia el atajo en Configuración."
-                    .into(),
-            ),
+            warning: Some(format!(
+                "El atajo de la {label} ya está ocupado por otra aplicación. Cámbialo en Ajustes."
+            )),
         }
     };
-    *status_cell().lock().unwrap() = st.clone();
-    let _ = app.emit("radial-status", st);
+    *cell.lock().unwrap() = st.clone();
+    let _ = app.emit(event_name, st);
     (ok, all_vks)
 }
 
@@ -208,7 +241,7 @@ enum RadialMode {
     Impulse,
 }
 
-fn run_radial_session(app: AppHandle, mode: RadialMode) {
+fn run_radial_session(app: AppHandle, mode: RadialMode, wheel_mode: &'static str) {
     if ACTIVE_OPEN.swap(true, Ordering::SeqCst) {
         return;
     }
@@ -221,7 +254,12 @@ fn run_radial_session(app: AppHandle, mode: RadialMode) {
     }
     let center = active_monitor_center(cursor);
     show_no_activate(&app, center.x, center.y);
-    let _ = app.emit("radial-open", ());
+    let _ = app.emit(
+        "radial-open",
+        RadialOpenPayload {
+            mode: wheel_mode.to_string(),
+        },
+    );
 
     thread::spawn(move || {
         let mut canceled = false;
@@ -277,8 +315,9 @@ fn run_radial_session(app: AppHandle, mode: RadialMode) {
     });
 }
 
-pub fn start(app: AppHandle, initial_hotkey: Vec<u16>) {
+pub fn start(app: AppHandle, initial_hotkey: Vec<u16>, initial_actions_hotkey: Vec<u16>) {
     *hotkey_cell().lock().unwrap() = initial_hotkey;
+    *actions_hotkey_cell().lock().unwrap() = initial_actions_hotkey;
     thread::spawn(move || unsafe {
         let tid = GetCurrentThreadId();
         THREAD_ID.store(tid, Ordering::SeqCst);
@@ -286,28 +325,76 @@ pub fn start(app: AppHandle, initial_hotkey: Vec<u16>) {
         PeekMessageW(&mut msg, null_mut(), 0, 0, PM_NOREMOVE);
 
         let initial = hotkey_cell().lock().unwrap().clone();
-        let (_, mut tracked_vks) = try_register(&app, &initial);
+        let (_, mut tracked_vks) = try_register_slot(
+            &app,
+            HOTKEY_ID,
+            &initial,
+            status_cell(),
+            "radial-status",
+            "rueda de perfiles",
+        );
+
+        let initial_act = actions_hotkey_cell().lock().unwrap().clone();
+        let (_, mut tracked_actions_vks) = try_register_slot(
+            &app,
+            ACTIONS_HOTKEY_ID,
+            &initial_act,
+            actions_status_cell(),
+            "action-wheel-status",
+            "rueda de acciones",
+        );
 
         while GetMessageW(&mut msg, null_mut(), 0, 0) > 0 {
             match msg.message {
                 WM_ORYN_REBIND => {
                     let next = hotkey_cell().lock().unwrap().clone();
-                    let (_, vks) = try_register(&app, &next);
+                    let (_, vks) = try_register_slot(
+                        &app,
+                        HOTKEY_ID,
+                        &next,
+                        status_cell(),
+                        "radial-status",
+                        "rueda de perfiles",
+                    );
                     tracked_vks = vks;
                 }
+                WM_ORYN_REBIND_ACTIONS => {
+                    let next = actions_hotkey_cell().lock().unwrap().clone();
+                    let (_, vks) = try_register_slot(
+                        &app,
+                        ACTIONS_HOTKEY_ID,
+                        &next,
+                        actions_status_cell(),
+                        "action-wheel-status",
+                        "rueda de acciones",
+                    );
+                    tracked_actions_vks = vks;
+                }
                 WM_HOTKEY if msg.wParam as i32 == HOTKEY_ID => {
-                    run_radial_session(app.clone(), RadialMode::Hotkey(tracked_vks.clone()));
+                    run_radial_session(
+                        app.clone(),
+                        RadialMode::Hotkey(tracked_vks.clone()),
+                        "profiles",
+                    );
+                }
+                WM_HOTKEY if msg.wParam as i32 == ACTIONS_HOTKEY_ID => {
+                    run_radial_session(
+                        app.clone(),
+                        RadialMode::Hotkey(tracked_actions_vks.clone()),
+                        "actions",
+                    );
                 }
                 WM_ORYN_OPEN_HOLD => {
-                    run_radial_session(app.clone(), RadialMode::Hold);
+                    run_radial_session(app.clone(), RadialMode::Hold, "profiles");
                 }
                 WM_ORYN_OPEN_IMPULSE => {
-                    run_radial_session(app.clone(), RadialMode::Impulse);
+                    run_radial_session(app.clone(), RadialMode::Impulse, "profiles");
                 }
                 _ => {}
             }
         }
         UnregisterHotKey(null_mut(), HOTKEY_ID);
+        UnregisterHotKey(null_mut(), ACTIONS_HOTKEY_ID);
     });
 }
 
@@ -317,6 +404,16 @@ pub fn update_hotkey(codes: Vec<u16>) {
     if tid != 0 {
         unsafe {
             PostThreadMessageW(tid, WM_ORYN_REBIND, 0, 0);
+        }
+    }
+}
+
+pub fn update_actions_hotkey(codes: Vec<u16>) {
+    *actions_hotkey_cell().lock().unwrap() = codes;
+    let tid = THREAD_ID.load(Ordering::SeqCst);
+    if tid != 0 {
+        unsafe {
+            PostThreadMessageW(tid, WM_ORYN_REBIND_ACTIONS, 0, 0);
         }
     }
 }

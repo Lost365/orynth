@@ -9,7 +9,7 @@ mod pointer;
 mod radial;
 mod scan;
 
-use engine::{Action, AutoSwitchState, Engine, MouseButton, Store};
+use engine::{Action, ActionWheelItem, ActionWheelKind, AutoSwitchState, Engine, MouseButton, Store};
 use games::DetectedGame;
 use serde::Serialize;
 use std::{
@@ -64,7 +64,15 @@ struct EmergencyStopEvent {
     released_count: u32,
 }
 
+#[derive(Clone, Serialize)]
+struct ProgramConfirmEvent {
+    id: String,
+    label: String,
+    path: String,
+}
+
 pub fn apply_emergency_pause(app: &AppHandle, reason: &str) -> u32 {
+    radial::force_cancel();
     let released_synth = hook::emergency_stop();
     let cleared_held = {
         let state = app.state::<Shared>();
@@ -324,6 +332,84 @@ fn set_radial_hotkey(app: AppHandle, codes: Vec<u16>) -> Result<Store, String> {
 #[tauri::command]
 fn get_radial_status() -> radial::RadialStatus {
     radial::current_status()
+}
+
+#[tauri::command]
+fn set_action_wheel_hotkey(app: AppHandle, codes: Vec<u16>) -> Result<Store, String> {
+    let store = mutate_store(&app, |s| {
+        s.settings.action_wheel_hotkey = codes.clone();
+        Ok(())
+    })?;
+    radial::update_actions_hotkey(codes);
+    Ok(store)
+}
+
+#[tauri::command]
+fn get_action_wheel_status() -> radial::RadialStatus {
+    radial::current_actions_status()
+}
+
+#[tauri::command]
+fn set_action_wheel(app: AppHandle, items: Vec<ActionWheelItem>) -> Result<Store, String> {
+    mutate_store(&app, |s| s.set_action_wheel(items))
+}
+
+#[tauri::command]
+fn execute_action_wheel_item(app: AppHandle, id: String) -> Result<bool, String> {
+    let item = {
+        let state = app.state::<Shared>();
+        let e = state.lock().unwrap();
+        e.store
+            .settings
+            .action_wheel
+            .iter()
+            .find(|x| x.id == id)
+            .cloned()
+    }
+    .ok_or_else(|| "No se encontró esa acción en la rueda.".to_string())?;
+
+    match item.kind {
+        ActionWheelKind::Media { key } => {
+            hook::trigger_media(key);
+            Ok(true)
+        }
+        ActionWheelKind::Macro { steps } => {
+            hook::trigger_macro(steps);
+            Ok(true)
+        }
+        ActionWheelKind::Program { path } => {
+            if !item.trusted {
+                let _ = app.emit(
+                    "program-confirm-required",
+                    ProgramConfirmEvent {
+                        id: item.id,
+                        label: item.label,
+                        path,
+                    },
+                );
+                return Ok(false);
+            }
+            std::process::Command::new(&path)
+                .spawn()
+                .map_err(|e| format!("No se pudo abrir «{path}»: {e}"))?;
+            Ok(true)
+        }
+    }
+}
+
+#[tauri::command]
+fn confirm_and_run_program(app: AppHandle, id: String) -> Result<Store, String> {
+    let mut path_opt = None;
+    let store = mutate_store(&app, |s| {
+        path_opt = s.trust_action_wheel_item(&id)?;
+        Ok(())
+    })?;
+    if let Some(path) = path_opt {
+        std::process::Command::new(&path)
+            .spawn()
+            .map_err(|e| format!("No se pudo abrir «{path}»: {e}"))?;
+    }
+    Ok(store)
 }
 
 #[tauri::command]
@@ -705,6 +791,11 @@ fn main() {
             set_animations_enabled,
             set_radial_hotkey,
             get_radial_status,
+            set_action_wheel_hotkey,
+            get_action_wheel_status,
+            set_action_wheel,
+            execute_action_wheel_item,
+            confirm_and_run_program,
             set_emergency_hotkey,
             get_emergency_status,
             trigger_emergency_stop,
@@ -742,6 +833,7 @@ fn main() {
                 }
             }
             let initial_hotkey = store.settings.radial_hotkey.clone();
+            let initial_actions_hotkey = store.settings.action_wheel_hotkey.clone();
             let initial_emergency_hotkey = store.settings.emergency_hotkey.clone();
             let engine: Shared = Arc::new(Mutex::new(Engine::new(store)));
             let auto_state: SharedAuto = Arc::new(Mutex::new(AutoSwitchState::default()));
@@ -760,7 +852,7 @@ fn main() {
 
             hook::start(engine.clone());
             devices::start_hotplug_monitor(app.handle().clone());
-            radial::start(app.handle().clone(), initial_hotkey);
+            radial::start(app.handle().clone(), initial_hotkey, initial_actions_hotkey);
             emergency::start(app.handle().clone(), initial_emergency_hotkey);
             start_game_monitor(
                 app.handle().clone(),

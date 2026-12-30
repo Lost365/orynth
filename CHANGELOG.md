@@ -5,6 +5,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ---
 
+## [0.12.0] - 2026-12-29
+
+### Added
+- **Separate action wheel** (`src-tauri/src/radial.rs`, `src-tauri/src/engine.rs`, `src/RadialOverlay.jsx`, `src/App.jsx`): second global `RegisterHotKey` (`Ctrl + Alt + A` by default, editable with conflict warnings) launching the non-activating full-glass overlay in `mode: "actions"` for **multimedia**, **programs**, and **macros**.
+- **Explicit trust gate for imported programs**: any `ActionWheelKind::Program` imported via `import_profile` is forced to `trusted: false`; `execute_action_wheel_item` refuses to launch it and emits `"program-confirm-required"` displaying the exact path until the user explicitly confirms (`confirm_and_run_program`).
+- **Emergency stop integration**: `apply_emergency_pause` calls `radial::force_cancel()` to immediately close any open wheel.
+- 1 new Rust unit test (`imported_profile_program_items_start_untrusted`) — **22 passed; 0 failed**.
+
+---
+
 ## [0.11.0] - 2026-12-29
 
 ### Added

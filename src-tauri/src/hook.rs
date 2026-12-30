@@ -643,3 +643,14 @@ pub fn set_installed(installed: bool) {
 pub fn is_installed() -> bool {
     HOOK_INSTALLED.load(Ordering::SeqCst)
 }
+
+/// Dispara una tecla multimedia desde la rueda de acciones reutilizando `SendInput`.
+pub fn trigger_media(key: MediaKey) {
+    send_media(key, true);
+    send_media(key, false);
+}
+
+/// Dispara una macro cancelable desde la rueda de acciones.
+pub fn trigger_macro(steps: Vec<Step>) {
+    play(steps);
+}

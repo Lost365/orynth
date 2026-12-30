@@ -29,13 +29,27 @@ function wedgePath(cx, cy, rIn, rOut, a0, a1) {
   ].join(" ");
 }
 
+function kindGlyph(kind) {
+  if (kind?.type === "media") return "♪";
+  if (kind?.type === "program") return "▣";
+  return "⌘";
+}
+
+function kindSubtitle(item) {
+  if (item?.kind?.type === "media") return "Multimedia";
+  if (item?.kind?.type === "program") return item.trusted ? "Programa" : "Sin confirmar";
+  return "Macro";
+}
+
 export default function RadialOverlay() {
   const [store, setStore] = useState(null);
   const [presetIcons, setPresetIcons] = useState({});
   const [visible, setVisible] = useState(false);
+  const [wheelMode, setWheelMode] = useState("profiles"); // "profiles" | "actions"
   const [selectedIdx, setSelectedIdx] = useState(0);
   const selectedRef = useRef(0);
   const storeRef = useRef(null);
+  const modeRef = useRef("profiles");
 
   useEffect(() => {
     document.documentElement.classList.add("is-radial");
@@ -49,8 +63,10 @@ export default function RadialOverlay() {
   }, []);
 
   const profiles = useMemo(() => (store ? Object.keys(store.profiles) : []), [store]);
-  const profilesRef = useRef(profiles);
-  profilesRef.current = profiles;
+  const actionItems = useMemo(() => store?.settings?.action_wheel ?? [], [store]);
+  const items = wheelMode === "actions" ? actionItems : profiles;
+  const itemsRef = useRef(items);
+  itemsRef.current = items;
 
   useEffect(() => {
     selectedRef.current = selectedIdx;
@@ -62,22 +78,30 @@ export default function RadialOverlay() {
       setStore(e.payload);
     });
 
-    const offOpen = listen("radial-open", async () => {
+    const offOpen = listen("radial-open", async (e) => {
+      const nextMode = e.payload?.mode === "actions" ? "actions" : "profiles";
+      modeRef.current = nextMode;
+      setWheelMode(nextMode);
       const s = await invoke("get_store").catch(() => storeRef.current);
       if (s) {
         storeRef.current = s;
         setStore(s);
-        const list = Object.keys(s.profiles);
-        const idx = Math.max(0, list.indexOf(s.active));
-        setSelectedIdx(idx);
-        selectedRef.current = idx;
+        if (nextMode === "actions") {
+          setSelectedIdx(0);
+          selectedRef.current = 0;
+        } else {
+          const list = Object.keys(s.profiles);
+          const idx = Math.max(0, list.indexOf(s.active));
+          setSelectedIdx(idx);
+          selectedRef.current = idx;
+        }
       }
       setVisible(true);
     });
 
     const offCursor = listen("radial-cursor", (e) => {
       const { dx, dy } = e.payload || {};
-      const list = profilesRef.current;
+      const list = itemsRef.current;
       if (!list.length) return;
       const dist = Math.hypot(dx || 0, dy || 0);
       if (dist < 28) return;
@@ -91,10 +115,13 @@ export default function RadialOverlay() {
     });
 
     const offConfirm = listen("radial-confirm", () => {
-      const list = profilesRef.current;
+      const list = itemsRef.current;
       const chosen = list[selectedRef.current];
       setVisible(false);
-      if (chosen && chosen !== storeRef.current?.active) {
+      if (!chosen) return;
+      if (modeRef.current === "actions") {
+        invoke("execute_action_wheel_item", { id: chosen.id }).catch(() => {});
+      } else if (chosen !== storeRef.current?.active) {
         invoke("select_profile", { name: chosen, reason: "rueda" }).catch(() => {});
       }
     });
@@ -104,7 +131,7 @@ export default function RadialOverlay() {
     });
 
     const onWheel = (e) => {
-      const list = profilesRef.current;
+      const list = itemsRef.current;
       if (!list.length) return;
       e.preventDefault();
       const step = e.deltaY > 0 ? 1 : -1;
@@ -124,20 +151,28 @@ export default function RadialOverlay() {
     };
   }, []);
 
-  if (!store || !profiles.length) {
+  if (!store || !items.length) {
     return null;
   }
 
   const animationsOn = store.settings?.animations_enabled !== false;
-  const activeName = profiles[selectedIdx] ?? store.active;
-  const activeCount = Object.keys(store.profiles[activeName] ?? {}).length;
-  const step = (Math.PI * 2) / profiles.length;
+  const activeItem = items[selectedIdx] ?? items[0];
+  const activeName =
+    wheelMode === "actions" ? activeItem?.label ?? "" : activeItem ?? store.active;
+  const activeSub =
+    wheelMode === "actions"
+      ? kindSubtitle(activeItem)
+      : (() => {
+          const c = Object.keys(store.profiles[activeName] ?? {}).length;
+          return c === 0 ? "Sin remapeos" : c === 1 ? "1 tecla" : `${c} teclas`;
+        })();
+  const step = (Math.PI * 2) / items.length;
   const gap = Math.min(0.048, step * 0.085);
 
   return (
     <div
       className={`radial-root${visible ? " open" : ""}${animationsOn ? " animated" : ""}`}
-      aria-label="Selector circular de perfiles"
+      aria-label={wheelMode === "actions" ? "Rueda de acciones" : "Selector circular de perfiles"}
     >
       {/* Disco circular de cristal ahumado totalmente transparente fuera del círculo */}
       <div className="radial-glass-disc" aria-hidden="true" />
@@ -159,32 +194,46 @@ export default function RadialOverlay() {
           </radialGradient>
         </defs>
 
-        {profiles.map((name, i) => {
+        {items.map((item, i) => {
           const isSel = i === selectedIdx;
           const a0 = -Math.PI / 2 + i * step + gap / 2;
           const a1 = -Math.PI / 2 + (i + 1) * step - gap / 2;
           const mid = (a0 + a1) / 2;
           const rOut = isSel ? OUTER_R_SEL : OUTER_R;
           const [ix, iy] = polar(CX, CY, (INNER_R + rOut) / 2, mid);
-          const presetId = store.profile_meta?.[name]?.preset_id;
+          const key = wheelMode === "actions" ? item.id : item;
+          const presetId = wheelMode === "profiles" ? store.profile_meta?.[item]?.preset_id : null;
           const iconSrc = (presetId && presetIcons[presetId]) || appIcon;
 
           return (
-            <g key={name} className={`radial-sector${isSel ? " sel" : ""}`}>
+            <g key={key} className={`radial-sector${isSel ? " sel" : ""}`}>
               <path
                 d={wedgePath(CX, CY, INNER_R, rOut, a0, a1)}
                 fill={isSel ? "url(#radialPurpleGlass)" : "url(#radialDarkGlass)"}
                 stroke={isSel ? "rgba(220, 198, 255, 0.9)" : "rgba(255, 255, 255, 0.14)"}
                 strokeWidth={isSel ? 1.8 : 1}
               />
-              <image
-                href={iconSrc}
-                x={ix - (isSel ? 18 : 14)}
-                y={iy - (isSel ? 18 : 14)}
-                width={isSel ? 36 : 28}
-                height={isSel ? 36 : 28}
-                preserveAspectRatio="xMidYMid meet"
-              />
+              {wheelMode === "actions" ? (
+                <text
+                  x={ix}
+                  y={iy + 8}
+                  textAnchor="middle"
+                  fill="#ffffff"
+                  fontSize={isSel ? 26 : 21}
+                  fontWeight="600"
+                >
+                  {kindGlyph(item.kind)}
+                </text>
+              ) : (
+                <image
+                  href={iconSrc}
+                  x={ix - (isSel ? 18 : 14)}
+                  y={iy - (isSel ? 18 : 14)}
+                  width={isSel ? 36 : 28}
+                  height={isSel ? 36 : 28}
+                  preserveAspectRatio="xMidYMid meet"
+                />
+              )}
             </g>
           );
         })}
@@ -200,15 +249,11 @@ export default function RadialOverlay() {
       </svg>
 
       <div className="radial-center">
-        <span className="radial-eyebrow">Perfil</span>
-        <strong className="radial-name">{activeName}</strong>
-        <span className="radial-sub">
-          {activeCount === 0
-            ? "Sin remapeos"
-            : activeCount === 1
-            ? "1 tecla"
-            : `${activeCount} teclas`}
+        <span className="radial-eyebrow">
+          {wheelMode === "actions" ? "Acción" : "Perfil"}
         </span>
+        <strong className="radial-name">{activeName}</strong>
+        <span className="radial-sub">{activeSub}</span>
       </div>
     </div>
   );

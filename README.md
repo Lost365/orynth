@@ -4,7 +4,7 @@
   <h3>Utilidad de código abierto para remapear teclados en Windows con interfaz 3D, detección automática de juegos y selector radial.</h3>
 
   <p>
-    <img src="https://img.shields.io/badge/versi%C3%B3n-0.11.0-7a3aea?style=flat-square" alt="Versión 0.11.0" />
+    <img src="https://img.shields.io/badge/versi%C3%B3n-0.12.0-7a3aea?style=flat-square" alt="Versión 0.12.0" />
     <img src="https://img.shields.io/badge/licencia-MIT%20(Open%20Source)-4ad08a?style=flat-square" alt="Licencia MIT" />
     <img src="https://img.shields.io/badge/plataforma-Windows%2010%2F11%20x64-1a1a22?style=flat-square" alt="Windows 10/11 x64" />
     <img src="https://img.shields.io/badge/Tauri-2-24C8DB?style=flat-square" alt="Tauri 2" />
@@ -28,6 +28,7 @@ La rama `main` está protegida en GitHub: ningún cambio se integra ni modifica 
 
 ## Características principales
 
+- **Rueda de acciones independiente (`Ctrl + Alt + A`):** segundo selector circular con efecto glass y sin robar foco (`SW_SHOWNOACTIVATE`) para **multimedia, programas y macros**, separado de la rueda de perfiles. Los programas incluidos en perfiles importados llegan **sin confirmar (`trusted = false`)** y no se ejecutan hasta que el usuario los revise y apruebe; el atajo de emergencia cierra inmediatamente cualquiera de las dos ruedas.
 - **Toque corto y pulsación larga (`Action::TapHold`):** asigna dos acciones distintas a una misma tecla o botón del mouse con tiempo umbral ajustable (`80–1000 ms` en UI, `50–5000 ms` en motor). Solo aplica a teclas configuradas; si pulsas otra tecla mientras espera, resuelve el toque corto primero en el flujo del hook para **no perder ni desordenar letras**, y el atajo de emergencia cancela cualquier espera pendiente.
 - **Grabador de macros en vivo (`src/MacroRecorder.jsx`):** graba únicamente mientras el usuario pulsa **Grabar**, con indicador rojo pulsante visible, aviso explícito de no grabar contraseñas, captura estrictamente en memoria (nada fuera de la macro), **pausas editables en ms**, reordenamiento/borrado de pasos y parada inmediata al activar el atajo de emergencia.
 - **Atajo global de emergencia (pausa y liberación total):** `Ctrl + Alt + Esc` (editable, registrado vía `RegisterHotKey` e independiente de los hooks) cancela al instante las macros en ejecución (`AtomicU64` + esperas cancelables de `10 ms`), suelta en orden inverso todas las teclas, modificadores, teclas multimedia y botones de mouse sintéticos, limpia `held`/`held_mouse` y **deja el remapeo pausado** hasta que lo reactives manualmente. Disponible también desde la bandeja del sistema y desde **Ajustes**.
@@ -164,7 +165,13 @@ Todos los perfiles usan exclusivamente teclas `F1–F12` como disparadores:
 
 Consulta el registro estructurado completo en [CHANGELOG.md](CHANGELOG.md).
 
-### v0.11.0 — `2026-12-29` *(Última)*
+### v0.12.0 — `2026-12-29` *(Última)*
+- **Rueda de acciones (`src-tauri/src/radial.rs`, `src-tauri/src/engine.rs`, `src/RadialOverlay.jsx`):** segundo atajo global `RegisterHotKey` (`Ctrl + Alt + A` por defecto, editable en **Ajustes** con aviso de conflicto) que reutiliza la ventana glass sin robar foco en modo `mode: "actions"` para **multimedia**, **programas** y **macros**.
+- **Protección contra programas en perfiles importados:** `ActionWheelItem.trusted` siempre se fuerza a `false` al importar un perfil (`import_profile`). `execute_action_wheel_item` bloquea la ejecución y emite `"program-confirm-required"` para mostrar la ruta exacta y exigir confirmación explícita (`confirm_and_run_program`).
+- **Parada de emergencia integrada:** `apply_emergency_pause` invoca `radial::force_cancel()`, cerrando inmediatamente cualquiera de las dos ruedas abiertas.
+- **Pruebas:** `cargo test` ampliado a 22 pruebas unitarias (`imported_profile_program_items_start_untrusted`).
+
+### v0.11.0 — `2026-12-29`
 - **Acción `TapHold` (`src-tauri/src/engine.rs`, `src-tauri/src/hook.rs`):** `Action::TapHold { tap, hold, threshold_ms }` con `serde(rename = "taphold")`, validación estricta (rango `50–5000 ms`, prohibido anidar dentro de sí mismo) y compatibilidad total con perfiles existentes.
 - **Orden estricto al teclear rápido (`flush_pending_tapholds_before`):** cuando una tecla `TapHold` está esperando el umbral y se pulsa otra tecla, el hook resuelve el toque corto síncronamente y emite la nueva tecla inmediatamente detrás en orden exacto (sin perder ni desordenar letras). No afecta a teclas sin configurar.
 - **Cancelación por parada de emergencia:** `emergency_stop()` vacía `PENDING_TAPHOLD` y el incremento de `MACRO_GEN` cancela al instante cualquier temporizador en espera.
@@ -244,8 +251,8 @@ Consulta el registro estructurado completo en [CHANGELOG.md](CHANGELOG.md).
 
 Los instaladores oficiales para Windows (`.exe` NSIS) se publican en la sección **Releases** de GitHub (no se almacenan binarios dentro del historial de Git):
 
-- Última versión: **[`Orynth_0.11.0_x64-setup.exe`](https://github.com/Lost365/orynth/releases/download/v0.11.0/Orynth_0.11.0_x64-setup.exe)** · ([Release `v0.11.0`](https://github.com/Lost365/orynth/releases/tag/v0.11.0))
-- Versiones anteriores: **[`v0.10.0`](https://github.com/Lost365/orynth/releases/tag/v0.10.0)** · **[`v0.9.0`](https://github.com/Lost365/orynth/releases/tag/v0.9.0)** · **[`v0.8.0`](https://github.com/Lost365/orynth/releases/tag/v0.8.0)** · **[`v0.7.0`](https://github.com/Lost365/orynth/releases/tag/v0.7.0)** · **[`v0.6.0`](https://github.com/Lost365/orynth/releases/tag/v0.6.0)** · **[`v0.5.0`](https://github.com/Lost365/orynth/releases/tag/v0.5.0)** · **[`v0.3.1`](https://github.com/Lost365/orynth/releases/tag/v0.3.1)** · **[`v0.3.0`](https://github.com/Lost365/orynth/releases/tag/v0.3.0)** · **[`v0.2.0`](https://github.com/Lost365/orynth/releases/tag/v0.2.0)** · **[`v0.1.0` (fuente)](https://github.com/Lost365/orynth/releases/tag/v0.1.0)**
+- Última versión: **[`Orynth_0.12.0_x64-setup.exe`](https://github.com/Lost365/orynth/releases/download/v0.12.0/Orynth_0.12.0_x64-setup.exe)** · ([Release `v0.12.0`](https://github.com/Lost365/orynth/releases/tag/v0.12.0))
+- Versiones anteriores: **[`v0.11.0`](https://github.com/Lost365/orynth/releases/tag/v0.11.0)** · **[`v0.10.0`](https://github.com/Lost365/orynth/releases/tag/v0.10.0)** · **[`v0.9.0`](https://github.com/Lost365/orynth/releases/tag/v0.9.0)** · **[`v0.8.0`](https://github.com/Lost365/orynth/releases/tag/v0.8.0)** · **[`v0.7.0`](https://github.com/Lost365/orynth/releases/tag/v0.7.0)** · **[`v0.6.0`](https://github.com/Lost365/orynth/releases/tag/v0.6.0)** · **[`v0.5.0`](https://github.com/Lost365/orynth/releases/tag/v0.5.0)** · **[`v0.3.1`](https://github.com/Lost365/orynth/releases/tag/v0.3.1)** · **[`v0.3.0`](https://github.com/Lost365/orynth/releases/tag/v0.3.0)** · **[`v0.2.0`](https://github.com/Lost365/orynth/releases/tag/v0.2.0)** · **[`v0.1.0` (fuente)](https://github.com/Lost365/orynth/releases/tag/v0.1.0)**
 
 > **Consejo:** activa *Iniciar con Windows* únicamente desde la versión instalada, no desde `tauri dev`.
 

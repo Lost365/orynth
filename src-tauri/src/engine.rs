@@ -110,6 +110,82 @@ pub struct ProfileMeta {
     pub preset_id: Option<String>,
 }
 
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(tag = "type", rename_all = "lowercase")]
+pub enum ActionWheelKind {
+    Media { key: MediaKey },
+    Program { path: String },
+    Macro { steps: Vec<Step> },
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ActionWheelItem {
+    pub id: String,
+    pub label: String,
+    pub kind: ActionWheelKind,
+    /// Los programas importados desde un archivo siempre llegan con `trusted = false`
+    /// y requieren confirmación explícita del usuario antes de ejecutarse.
+    #[serde(default = "default_true")]
+    pub trusted: bool,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+pub fn default_action_wheel() -> Vec<ActionWheelItem> {
+    vec![
+        ActionWheelItem {
+            id: "aw-mute".into(),
+            label: "Silenciar".into(),
+            kind: ActionWheelKind::Media {
+                key: MediaKey::VolumeMute,
+            },
+            trusted: true,
+        },
+        ActionWheelItem {
+            id: "aw-voldown".into(),
+            label: "Volumen -".into(),
+            kind: ActionWheelKind::Media {
+                key: MediaKey::VolumeDown,
+            },
+            trusted: true,
+        },
+        ActionWheelItem {
+            id: "aw-volup".into(),
+            label: "Volumen +".into(),
+            kind: ActionWheelKind::Media {
+                key: MediaKey::VolumeUp,
+            },
+            trusted: true,
+        },
+        ActionWheelItem {
+            id: "aw-prev".into(),
+            label: "Anterior".into(),
+            kind: ActionWheelKind::Media {
+                key: MediaKey::PrevTrack,
+            },
+            trusted: true,
+        },
+        ActionWheelItem {
+            id: "aw-play".into(),
+            label: "Play / Pausa".into(),
+            kind: ActionWheelKind::Media {
+                key: MediaKey::PlayPause,
+            },
+            trusted: true,
+        },
+        ActionWheelItem {
+            id: "aw-next".into(),
+            label: "Siguiente".into(),
+            kind: ActionWheelKind::Media {
+                key: MediaKey::NextTrack,
+            },
+            trusted: true,
+        },
+    ]
+}
+
 #[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(default)]
 pub struct Settings {
@@ -122,6 +198,10 @@ pub struct Settings {
     pub paused_game_exes: Vec<String>,
     /// Atajo global de la rueda de perfiles (scan codes). Por defecto: Ctrl + Alt + Espacio.
     pub radial_hotkey: Vec<u16>,
+    /// Atajo global de la rueda de acciones (scan codes). Por defecto: Ctrl + Alt + A.
+    pub action_wheel_hotkey: Vec<u16>,
+    /// Sectores configurados en la rueda de acciones (multimedia, programas y macros).
+    pub action_wheel: Vec<ActionWheelItem>,
     /// Atajo global de emergencia (detiene macros, suelta teclas y pausa remapeo). Por defecto: Ctrl + Alt + Esc.
     pub emergency_hotkey: Vec<u16>,
     /// Nombres personalizados por el usuario para dispositivos (por `ContainerId`).
@@ -141,6 +221,8 @@ impl Default for Settings {
             ignored_game_exes: Vec::new(),
             paused_game_exes: Vec::new(),
             radial_hotkey: vec![0x1d, 0x38, 0x39], // Ctrl + Alt + Espacio
+            action_wheel_hotkey: vec![0x1d, 0x38, 0x1e], // Ctrl + Alt + A
+            action_wheel: default_action_wheel(),
             emergency_hotkey: vec![0x1d, 0x38, 0x01], // Ctrl + Alt + Esc
             device_aliases: BTreeMap::new(),
             device_layouts: BTreeMap::new(),
@@ -163,6 +245,8 @@ pub struct ExportedProfile {
     pub mouse: BTreeMap<MouseButton, Action>,
     #[serde(default)]
     pub meta: ProfileMeta,
+    #[serde(default)]
+    pub action_wheel: Vec<ActionWheelItem>,
 }
 
 pub fn is_valid_layout_id(id: &str) -> bool {
@@ -756,6 +840,7 @@ impl Store {
             keys,
             mouse,
             meta,
+            action_wheel: Vec::new(),
         };
         serde_json::to_string_pretty(&exported).map_err(|e| e.to_string())
     }
@@ -823,8 +908,60 @@ impl Store {
                 .insert(target_name.clone(), parsed.mouse);
         }
         self.profile_meta.insert(target_name.clone(), meta);
+        // Cualquier programa importado desde un archivo llega SIEMPRE sin confirmar (trusted = false).
+        for mut item in parsed.action_wheel {
+            if matches!(item.kind, ActionWheelKind::Program { .. }) {
+                item.trusted = false;
+            }
+            if !item.id.trim().is_empty() && !item.label.trim().is_empty() {
+                if !self.settings.action_wheel.iter().any(|x| x.id == item.id) {
+                    self.settings.action_wheel.push(item);
+                }
+            }
+        }
         self.active = target_name.clone();
         Ok(target_name)
+    }
+
+    pub fn set_action_wheel(&mut self, items: Vec<ActionWheelItem>) -> Result<(), String> {
+        if items.len() > 16 {
+            return Err("La rueda de acciones admite como máximo 16 sectores.".into());
+        }
+        for item in &items {
+            if item.id.trim().is_empty() || item.label.trim().is_empty() {
+                return Err("Cada sector debe tener un identificador y un nombre.".into());
+            }
+            match &item.kind {
+                ActionWheelKind::Media { .. } => {}
+                ActionWheelKind::Program { path } => {
+                    if path.trim().is_empty() {
+                        return Err("La ruta del programa no puede estar vacía.".into());
+                    }
+                }
+                ActionWheelKind::Macro { steps } => {
+                    if steps.is_empty() || steps.len() > 100 {
+                        return Err("Una macro de rueda debe tener entre 1 y 100 pasos.".into());
+                    }
+                }
+            }
+        }
+        self.settings.action_wheel = items;
+        Ok(())
+    }
+
+    pub fn trust_action_wheel_item(&mut self, id: &str) -> Result<Option<String>, String> {
+        let item = self
+            .settings
+            .action_wheel
+            .iter_mut()
+            .find(|x| x.id == id)
+            .ok_or_else(|| "No se encontró esa acción en la rueda.".to_string())?;
+        item.trusted = true;
+        if let ActionWheelKind::Program { path } = &item.kind {
+            Ok(Some(path.clone()))
+        } else {
+            Ok(None)
+        }
     }
 
     pub fn is_game_paused(&self, exe: &str) -> bool {
@@ -1417,5 +1554,43 @@ mod tests {
             threshold_ms: 220,
         };
         assert!(validate_action(&nested).is_err());
+    }
+
+    #[test]
+    fn imported_profile_program_items_start_untrusted() {
+        let mut store = Store::default();
+        let json = r#"{
+            "format": "orynth-profile",
+            "version": 1,
+            "name": "ConPrograma",
+            "keys": {},
+            "mouse": {},
+            "meta": { "exes": [] },
+            "action_wheel": [
+                {
+                    "id": "aw-ext-app",
+                    "label": "Calculadora",
+                    "kind": { "type": "program", "path": "C:\\Windows\\System32\\calc.exe" },
+                    "trusted": true
+                }
+            ]
+        }"#;
+        store.import_profile(json).unwrap();
+        let item = store
+            .settings
+            .action_wheel
+            .iter()
+            .find(|x| x.id == "aw-ext-app")
+            .unwrap();
+        assert!(!item.trusted, "Un programa importado nunca debe venir confirmado");
+        let path = store.trust_action_wheel_item("aw-ext-app").unwrap();
+        assert_eq!(path.as_deref(), Some("C:\\Windows\\System32\\calc.exe"));
+        assert!(store
+            .settings
+            .action_wheel
+            .iter()
+            .find(|x| x.id == "aw-ext-app")
+            .unwrap()
+            .trusted);
     }
 }
