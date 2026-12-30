@@ -5,6 +5,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ---
 
+## [0.14.1] - 2026-12-30
+
+### Changed
+- Test release to verify signed updater detection, *minisign* signature verification, and download from GitHub Releases (`latest.json`). No functional changes from `v0.14.0`.
+
+---
+
 ## [0.14.0] - 2026-12-30
 
 ### Added

@@ -4,7 +4,7 @@
   <h3>Utilidad de código abierto para remapear teclados en Windows con interfaz 3D, detección automática de juegos y selector radial.</h3>
 
   <p>
-    <img src="https://img.shields.io/badge/versi%C3%B3n-0.14.0-7a3aea?style=flat-square" alt="Versión 0.14.0" />
+    <img src="https://img.shields.io/badge/versi%C3%B3n-0.14.1-7a3aea?style=flat-square" alt="Versión 0.14.1" />
     <img src="https://img.shields.io/badge/licencia-MIT%20(Open%20Source)-4ad08a?style=flat-square" alt="Licencia MIT" />
     <img src="https://img.shields.io/badge/plataforma-Windows%2010%2F11%20x64-1a1a22?style=flat-square" alt="Windows 10/11 x64" />
     <img src="https://img.shields.io/badge/Tauri-2-24C8DB?style=flat-square" alt="Tauri 2" />
@@ -167,7 +167,10 @@ Todos los perfiles usan exclusivamente teclas `F1–F12` como disparadores:
 
 Consulta el registro estructurado completo en [CHANGELOG.md](CHANGELOG.md).
 
-### v0.14.0 — `2026-12-30` *(Última)*
+### v0.14.1 — `2026-12-30` *(Última)*
+- Versión de prueba publicada únicamente para verificar la detección, verificación de firma *minisign* y descarga del actualizador integrado desde GitHub Releases (`latest.json`). Sin cambios funcionales respecto a `v0.14.0`.
+
+### v0.14.0 — `2026-12-30`
 - **Actualizaciones firmadas (`tauri-plugin-updater`, `@tauri-apps/plugin-updater`, `src-tauri/tauri.conf.json`, `src/App.jsx`):** verificación de firma pública *minisign* contra `https://github.com/Lost365/orynth/releases/latest/download/latest.json`, `createUpdaterArtifacts: true`, comprobación silenciosa al iniciar y botón **Buscar actualizaciones** en **Ajustes** (y en `Ctrl + K`). Siempre muestra un modal de confirmación antes de descargar e instalar.
 - **Seguridad de claves:** la clave privada (`orynth.key`) y su contraseña (`orynth.password.txt`) se generan y mantienen fuera del repositorio (`~/.tauri/`), nunca versionadas en Git.
 
@@ -271,8 +274,8 @@ Consulta el registro estructurado completo en [CHANGELOG.md](CHANGELOG.md).
 
 Los instaladores oficiales para Windows (`.exe` NSIS) se publican en la sección **Releases** de GitHub (no se almacenan binarios dentro del historial de Git):
 
-- Última versión: **[`Orynth_0.14.0_x64-setup.exe`](https://github.com/Lost365/orynth/releases/download/v0.14.0/Orynth_0.14.0_x64-setup.exe)** · ([Release `v0.14.0`](https://github.com/Lost365/orynth/releases/tag/v0.14.0))
-- Versiones anteriores: **[`v0.13.0`](https://github.com/Lost365/orynth/releases/tag/v0.13.0)** · **[`v0.12.0`](https://github.com/Lost365/orynth/releases/tag/v0.12.0)** · **[`v0.11.0`](https://github.com/Lost365/orynth/releases/tag/v0.11.0)** · **[`v0.10.0`](https://github.com/Lost365/orynth/releases/tag/v0.10.0)** · **[`v0.9.0`](https://github.com/Lost365/orynth/releases/tag/v0.9.0)** · **[`v0.8.0`](https://github.com/Lost365/orynth/releases/tag/v0.8.0)** · **[`v0.7.0`](https://github.com/Lost365/orynth/releases/tag/v0.7.0)** · **[`v0.6.0`](https://github.com/Lost365/orynth/releases/tag/v0.6.0)** · **[`v0.5.0`](https://github.com/Lost365/orynth/releases/tag/v0.5.0)** · **[`v0.3.1`](https://github.com/Lost365/orynth/releases/tag/v0.3.1)** · **[`v0.3.0`](https://github.com/Lost365/orynth/releases/tag/v0.3.0)** · **[`v0.2.0`](https://github.com/Lost365/orynth/releases/tag/v0.2.0)** · **[`v0.1.0` (fuente)](https://github.com/Lost365/orynth/releases/tag/v0.1.0)**
+- Última versión: **[`Orynth_0.14.1_x64-setup.exe`](https://github.com/Lost365/orynth/releases/download/v0.14.1/Orynth_0.14.1_x64-setup.exe)** · ([Release `v0.14.1`](https://github.com/Lost365/orynth/releases/tag/v0.14.1))
+- Versiones anteriores: **[`v0.14.0`](https://github.com/Lost365/orynth/releases/tag/v0.14.0)** · **[`v0.13.0`](https://github.com/Lost365/orynth/releases/tag/v0.13.0)** · **[`v0.12.0`](https://github.com/Lost365/orynth/releases/tag/v0.12.0)** · **[`v0.11.0`](https://github.com/Lost365/orynth/releases/tag/v0.11.0)** · **[`v0.10.0`](https://github.com/Lost365/orynth/releases/tag/v0.10.0)** · **[`v0.9.0`](https://github.com/Lost365/orynth/releases/tag/v0.9.0)** · **[`v0.8.0`](https://github.com/Lost365/orynth/releases/tag/v0.8.0)** · **[`v0.7.0`](https://github.com/Lost365/orynth/releases/tag/v0.7.0)** · **[`v0.6.0`](https://github.com/Lost365/orynth/releases/tag/v0.6.0)** · **[`v0.5.0`](https://github.com/Lost365/orynth/releases/tag/v0.5.0)** · **[`v0.3.1`](https://github.com/Lost365/orynth/releases/tag/v0.3.1)** · **[`v0.3.0`](https://github.com/Lost365/orynth/releases/tag/v0.3.0)** · **[`v0.2.0`](https://github.com/Lost365/orynth/releases/tag/v0.2.0)** · **[`v0.1.0` (fuente)](https://github.com/Lost365/orynth/releases/tag/v0.1.0)**
 
 > **Consejo:** activa *Iniciar con Windows* únicamente desde la versión instalada, no desde `tauri dev`.
 
