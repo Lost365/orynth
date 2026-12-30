@@ -1,1 +1,1 @@
-{"default":{"identifier":"default","description":"","local":true,"windows":["main","radial"],"permissions":["core:default"]}}
+{"default":{"identifier":"default","description":"","local":true,"windows":["main","radial"],"permissions":["core:default"]},"updater-main":{"identifier":"updater-main","description":"","local":true,"windows":["main"],"permissions":["updater:default"]}}

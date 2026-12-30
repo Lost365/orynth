@@ -858,7 +858,31 @@ fn main() {
         return;
     }
 
+    // Registrar TODOS los estados en tauri::Builder ANTES de setup() y de crear ventanas,
+    // para que ningún comando IPC (p. ej. get_store) pueda ejecutarse sin estado gestionado.
+    let engine: Shared = Arc::new(Mutex::new(Engine::new(Store::default())));
+    let auto_state: SharedAuto = Arc::new(Mutex::new(AutoSwitchState::default()));
+    let games_cache: SharedGames = Arc::new(Mutex::new(Vec::new()));
+    let prompted: SharedPrompted = Arc::new(Mutex::new(HashSet::new()));
+    let warning_state: SharedLoadWarning = Arc::new(Mutex::new(None));
+    let ptr_mgr: pointer::SharedPointer = Arc::new(Mutex::new(pointer::PointerManager::init(
+        PathBuf::from("pointer_backup.json"),
+    )));
+
+    let engine_setup = engine.clone();
+    let auto_setup = auto_state.clone();
+    let games_setup = games_cache.clone();
+    let prompted_setup = prompted.clone();
+    let warning_setup = warning_state.clone();
+    let ptr_setup = ptr_mgr.clone();
+
     tauri::Builder::default()
+        .manage(engine)
+        .manage(auto_state)
+        .manage(games_cache)
+        .manage(prompted)
+        .manage(warning_state)
+        .manage(ptr_mgr)
         .plugin(tauri_plugin_autostart::init(
             MacosLauncher::LaunchAgent,
             Some(vec!["--hidden"]),
@@ -913,40 +937,37 @@ fn main() {
             scan::start_scan,
             scan::stop_scan
         ])
-        .setup(|app| {
-            // 1. Registrar el estado INMEDIATAMENTE antes de cualquier I/O lento o ventana
+        .setup(move |app| {
             let (store, load_warning) = load_store_safe(app.handle());
             let initial_hotkey = store.settings.radial_hotkey.clone();
             let initial_actions_hotkey = store.settings.action_wheel_hotkey.clone();
             let initial_emergency_hotkey = store.settings.emergency_hotkey.clone();
 
-            let engine: Shared = Arc::new(Mutex::new(Engine::new(store)));
-            let auto_state: SharedAuto = Arc::new(Mutex::new(AutoSwitchState::default()));
-            let games_cache: SharedGames = Arc::new(Mutex::new(Vec::new()));
-            let prompted: SharedPrompted = Arc::new(Mutex::new(HashSet::new()));
-            let warning_state: SharedLoadWarning = Arc::new(Mutex::new(load_warning));
+            {
+                let mut e = engine_setup.lock().unwrap();
+                e.store = store;
+            }
+            {
+                let mut w = warning_setup.lock().unwrap();
+                *w = load_warning;
+            }
             let ptr_path = pointer::backup_file_path(app.handle())
                 .unwrap_or_else(|_| PathBuf::from("pointer_backup.json"));
-            let ptr_mgr: pointer::SharedPointer =
-                Arc::new(Mutex::new(pointer::PointerManager::init(ptr_path)));
+            {
+                let mut p = ptr_setup.lock().unwrap();
+                *p = pointer::PointerManager::init(ptr_path);
+            }
 
-            app.manage(engine.clone());
-            app.manage(auto_state.clone());
-            app.manage(games_cache.clone());
-            app.manage(prompted.clone());
-            app.manage(warning_state);
-            app.manage(ptr_mgr);
-
-            hook::start(engine.clone());
+            hook::start(engine_setup.clone());
             devices::start_hotplug_monitor(app.handle().clone());
             radial::start(app.handle().clone(), initial_hotkey, initial_actions_hotkey);
             emergency::start(app.handle().clone(), initial_emergency_hotkey);
             start_game_monitor(
                 app.handle().clone(),
-                engine,
-                auto_state,
-                games_cache,
-                prompted,
+                engine_setup,
+                auto_setup,
+                games_setup,
+                prompted_setup,
             );
 
             TrayIconBuilder::with_id("main")

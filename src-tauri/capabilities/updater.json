@@ -1,0 +1,5 @@
+{
+  "identifier": "updater-main",
+  "windows": ["main"],
+  "permissions": ["updater:default"]
+}

@@ -5,6 +5,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ---
 
+## [0.14.2] - 2026-12-30
+
+### Fixed
+- **Updater ACL permissions** (`src-tauri/capabilities/updater.json`): grants `updater:default` to the `main` window, fixing `Command plugin:updater|check not allowed by ACL`.
+- **Startup managed state ordering** (`src-tauri/src/main.rs`): moves all `.manage(...)` calls onto `tauri::Builder::default()` before `.setup()` and window creation, permanently fixing `state not managed ... get_store` on startup.
+
+---
+
 ## [0.14.1] - 2026-12-30
 
 ### Changed
