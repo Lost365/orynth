@@ -161,7 +161,14 @@ Todos los perfiles usan exclusivamente teclas `F1–F12` como disparadores:
 
 Consulta el registro estructurado completo en [CHANGELOG.md](CHANGELOG.md).
 
-### v0.7.0 — `2026-12-29` *(Última)*
+### v0.8.0 — `2026-12-29` *(Última)*
+- **Layouts por teclado y catálogo completo de teclas (`src/layout.js`, `src/Keyboard3D.jsx`, `src-tauri/src/engine.rs`):** soporte para **TKL (80%)**, **ANSI 104 (completo)**, **75%**, **60%** e **ISO Latinoamericano (con Ñ y `<>`)**, elegibles individualmente por teclado desde **Dispositivos** y el encabezado del editor, persistidos por `ContainerId` (`device_layouts`). Añadidas `Impr Pant` (`0x137`, `PrintScreen`), `Bloq Despl` (`0x46`, `ScrollLock`) y `Pausa` (`0x45`, `Pause`) junto a `<>` ISO (`0x56`) y los 17 controles del teclado numérico, manteniendo `AltGr` (`0x138`) intacto.
+- **Escáner con corrección de perspectiva y edición directa (`public/detect.worker.js`, `src/detect.js`, `src/Scanner.jsx`):** cuadrilátero de 4 esquinas arrastrables (`SI → SD → ID → II`) transformado con `cv.getPerspectiveTransform` + `cv.warpPerspective` en el Web Worker local y re-detectado sin repetir la foto; arrastre para mover cajas, tirador inferior derecho para redimensionar, añadir y borrar cajas.
+- **Renombrar, exportar e importar perfiles (`src-tauri/src/engine.rs`, `src-tauri/src/main.rs`, `src/App.jsx`):** `rename_profile` atómico sobre `profiles`, `mouse_profiles`, `profile_meta` y `active`; `export_profile` (JSON versionado `orynth-profile` v1); e `import_profile` con validación estricta (formato, versión, scan codes, combos, macros y rechazo del clic izquierdo).
+- **Guía inicial corta:** bandera `onboarding_done`, modal de bienvenida de 3 pasos en la primera apertura y botón **Ver guía inicial** en **Ajustes**.
+- **Pruebas:** `cargo test` ampliado a 18 pruebas unitarias.
+
+### v0.7.0 — `2026-12-29`
 - **Control seguro del puntero (`src-tauri/src/pointer.rs`):** ajusta la velocidad (`1–20`, `SPI_SETMOUSESPEED`) y el *modo precisión* (`SPI_SETMOUSE`) siempre con `fWinIni = 0` para no escribir cambios permanentes en el registro de Windows. Antes del primer cambio guarda los valores originales en `%APPDATA%\com.orynth.utility\pointer_backup.json`, los restaura al cerrar (`Salir` / `RunEvent::Exit`) y los recupera automáticamente en el siguiente arranque si la sesión anterior se cerró mal.
 - **Sin comandos HID a ciegas:** ningún mouse sin protocolo DPI comprobado (incluido `1D57:FA55`) recibe paquetes HID ni se etiqueta como "DPI".
 - **Fix del modelo 3D del mouse (`src/Mouse3D.jsx`):** corregido el orden de triángulos (`flipWinding`) en la pala del clic izquierdo, `DoubleSide` en carcasas y botones, patines PTFE bajados bajo la base (`y = 0.002`) y cámara frontal-superior (`[-0.32, 3.6, 2.7]`) para alinear las líneas guía sin cruces.
@@ -216,8 +223,8 @@ Consulta el registro estructurado completo en [CHANGELOG.md](CHANGELOG.md).
 
 Los instaladores oficiales para Windows (`.exe` NSIS) se publican en la sección **Releases** de GitHub (no se almacenan binarios dentro del historial de Git):
 
-- Última versión: **[`Orynth_0.7.0_x64-setup.exe`](https://github.com/Lost365/orynth/releases/tag/v0.7.0)**
-- Versiones anteriores: **[`v0.6.0`](https://github.com/Lost365/orynth/releases/tag/v0.6.0)** · **[`v0.5.0`](https://github.com/Lost365/orynth/releases/tag/v0.5.0)** · **[`v0.3.1`](https://github.com/Lost365/orynth/releases/tag/v0.3.1)** · **[`v0.3.0`](https://github.com/Lost365/orynth/releases/tag/v0.3.0)** · **[`v0.2.0`](https://github.com/Lost365/orynth/releases/tag/v0.2.0)** · **[`v0.1.0` (fuente)](https://github.com/Lost365/orynth/releases/tag/v0.1.0)**
+- Última versión: **[`Orynth_0.8.0_x64-setup.exe`](https://github.com/Lost365/orynth/releases/download/v0.8.0/Orynth_0.8.0_x64-setup.exe)** · ([Release `v0.8.0`](https://github.com/Lost365/orynth/releases/tag/v0.8.0))
+- Versiones anteriores: **[`v0.7.0`](https://github.com/Lost365/orynth/releases/tag/v0.7.0)** · **[`v0.6.0`](https://github.com/Lost365/orynth/releases/tag/v0.6.0)** · **[`v0.5.0`](https://github.com/Lost365/orynth/releases/tag/v0.5.0)** · **[`v0.3.1`](https://github.com/Lost365/orynth/releases/tag/v0.3.1)** · **[`v0.3.0`](https://github.com/Lost365/orynth/releases/tag/v0.3.0)** · **[`v0.2.0`](https://github.com/Lost365/orynth/releases/tag/v0.2.0)** · **[`v0.1.0` (fuente)](https://github.com/Lost365/orynth/releases/tag/v0.1.0)**
 
 > **Consejo:** activa *Iniciar con Windows* únicamente desde la versión instalada, no desde `tauri dev`.
 
