@@ -25,7 +25,7 @@ import {
   mouseButtonLabel,
 } from "./actions.js";
 
-const APP_VERSION = "0.14.2";
+const APP_VERSION = "0.14.3";
 
 const DEFAULT_PROFILE_NAMES = [
   "Escritorio",

@@ -5,6 +5,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ---
 
+## [0.14.3] - 2026-12-30
+
+### Changed
+- Test release solely to verify end-to-end signed updates from `v0.14.2` via `latest.json`. No functional changes from `v0.14.2`.
+
+---
+
 ## [0.14.2] - 2026-12-30
 
 ### Fixed
